@@ -10,7 +10,8 @@ const TAU = Math.PI * 2;
 const S = POST_SIZE;
 const M = 64;
 const LOGO = 54;
-const HEAD_Y = 58;
+const HEAD_Y = 64;
+const UNDER_HEAD = HEAD_Y + LOGO + 32;
 const TOP = 176;
 const BOTTOM = 1016;
 
@@ -249,8 +250,9 @@ const round = (ctx, x, y, w) => circle(ctx, x + w / 2, y + w / 2, w / 2);
 
 // ---------------------------------------------------------------- text
 
+// weight can carry a style, as in 'italic 400'. Segoe UI has a true italic; the variable version only slants.
 function setFont(ctx, weight, size, tracking = 0) {
-  ctx.font = `${weight} ${size}px ${FONT_STACK}`;
+  ctx.font = `${weight} ${size}px ${String(weight).startsWith('italic') ? `"Segoe UI", ${FONT_STACK}` : FONT_STACK}`;
   if (hasLetterSpacing) ctx.letterSpacing = `${(tracking * size).toFixed(2)}px`;
 }
 
@@ -287,8 +289,11 @@ function wrap(ctx, text, maxWidth) {
       let chunk = '';
       for (const g of graphemes(word)) {
         if (chunk && ctx.measureText(chunk + g).width > maxWidth) {
-          lines.push(chunk);
-          chunk = g;
+          // Long links break after a separator where there is one, not in the middle of a word.
+          const cut = /^.*[/?&=_.-]/.exec(chunk)?.[0].length || 0;
+          const at = cut > chunk.length * 0.4 ? cut : chunk.length;
+          lines.push(chunk.slice(0, at));
+          chunk = chunk.slice(at) + g;
         } else {
           chunk += g;
         }
@@ -331,7 +336,8 @@ function fit(ctx, text, spec, k = 1) {
     setFont(ctx, weight, size, track);
     return spec.balance ? wrapBalanced(ctx, value, width) : wrap(ctx, value, width);
   };
-  const breaksWord = () => words.some((word) => ctx.measureText(word).width > width);
+  // spec.breakable: links may break across lines, so they don't have to shrink until they fit on one.
+  const breaksWord = () => !spec.breakable && words.some((word) => ctx.measureText(word).width > width);
   let size = Math.max(min, spec.max * k);
   let lines = layout(size);
   while ((lines.length > spec.lines || breaksWord()) && size > min) {
@@ -409,33 +415,25 @@ function column(ctx, m, over, box, items) {
   return y;
 }
 
-// ---------------------------------------------------------------- brand line
+// ---------------------------------------------------------------- heading
 
-// Logo and name on the left, website and handle on the right; stacked beside the logo where the
-// composition leaves a narrower space.
-function brandLine(ctx, m, T, over, { y = HEAD_Y, right = S - M, stacked = false, ink = T.ink, soft = T.soft, hideName = false } = {}) {
-  const showLogo = m.brand.showLogo !== false;
-  const cy = y + LOGO / 2;
+// The same heading on every post: logo and name on the left, website and handle on the right.
+// It takes no layout options, so no composition can move, restyle or drop a part of it.
+function heading(ctx, m, T, over) {
+  const cy = HEAD_Y + LOGO / 2;
+  const right = S - M;
   let x = M;
-  if (showLogo) {
+  if (m.brand.showLogo !== false) {
     if (m.logo) drawLogo(ctx, m.logo, x + LOGO / 2, cy, LOGO);
     x += LOGO + 16;
   }
   const line = (text, weight, max, width) => fit(ctx, text, { weight, max, min: 21, lines: 1, lh: 1.2, width, track: weight === 600 ? -0.01 : 0 });
-  const name = hideName ? null : line(m.brand.name, 600, 34, stacked ? right - x : (right - x) * 0.5);
-  const used = name && !stacked ? name.widths[0] + 28 : 0;
-  const tag = line(m.brand.tagline, 400, 27, right - x - used);
+  const name = line(m.brand.name, 600, 34, (right - x) * 0.5);
+  const tag = line(m.brand.tagline, 400, 27, right - x - (name ? name.widths[0] + 28 : 0));
+  if (name) drawBlock(ctx, name, x, cy - name.height / 2, T.ink);
+  if (tag) drawBlock(ctx, tag, right, cy - tag.height / 2, T.soft, 'right');
   if (name?.truncated) over.add('brandName');
   if (tag?.truncated) over.add('brandTagline');
-  if (stacked) {
-    let top = cy - ((name?.height || 0) + (tag?.height || 0)) / 2;
-    if (name) drawBlock(ctx, name, x, top, ink);
-    top += name?.height || 0;
-    if (tag) drawBlock(ctx, tag, x, top, soft);
-    return;
-  }
-  if (name) drawBlock(ctx, name, x, cy - name.height / 2, ink);
-  if (tag) drawBlock(ctx, tag, right, cy - tag.height / 2, soft, 'right');
 }
 
 // ---------------------------------------------------------------- compositions
@@ -444,7 +442,7 @@ const emptyPhoto = (x, y, w, h) => ({ box: { x, y, w, h }, maxX: 0, maxY: 0, emp
 
 // Project launch: a desktop window rising from the bottom edge. With a screenshot, the illustration becomes the app icon.
 function launch(ctx, m, T, over) {
-  brandLine(ctx, m, T, over);
+  heading(ctx, m, T, over);
   const icon = m.photo && m.art;
   if (icon) {
     sheet(ctx, T, S - M - 156, TOP + 6, 156, 156, 38);
@@ -497,68 +495,107 @@ const ICONS = typeof Path2D === 'undefined' ? {} : {
   date: new Path2D('M21 8.5V17.75C21 19.5449 19.5449 21 17.75 21H6.25C4.45507 21 3 19.5449 3 17.75V8.5H21ZM7.25 15C6.55964 15 6 15.5596 6 16.25C6 16.9404 6.55964 17.5 7.25 17.5C7.94036 17.5 8.5 16.9404 8.5 16.25C8.5 15.5596 7.94036 15 7.25 15ZM12 15C11.3096 15 10.75 15.5596 10.75 16.25C10.75 16.9404 11.3096 17.5 12 17.5C12.6904 17.5 13.25 16.9404 13.25 16.25C13.25 15.5596 12.6904 15 12 15ZM7.25 10.5C6.55964 10.5 6 11.0596 6 11.75C6 12.4404 6.55964 13 7.25 13C7.94036 13 8.5 12.4404 8.5 11.75C8.5 11.0596 7.94036 10.5 7.25 10.5ZM12 10.5C11.3096 10.5 10.75 11.0596 10.75 11.75C10.75 12.4404 11.3096 13 12 13C12.6904 13 13.25 12.4404 13.25 11.75C13.25 11.0596 12.6904 10.5 12 10.5ZM16.75 10.5C16.0596 10.5 15.5 11.0596 15.5 11.75C15.5 12.4404 16.0596 13 16.75 13C17.4404 13 18 12.4404 18 11.75C18 11.0596 17.4404 10.5 16.75 10.5ZM17.75 3C19.5449 3 21 4.45507 21 6.25V7H3V6.25C3 4.45507 4.45507 3 6.25 3H17.75Z'),
   time: new Path2D('M15.25 13.5H11.25C10.836 13.5 10.5 13.164 10.5 12.75V6.75C10.5 6.336 10.836 6 11.25 6C11.664 6 12 6.336 12 6.75V12H15.25C15.664 12 16 12.336 16 12.75C16 13.164 15.664 13.5 15.25 13.5ZM12 2C6.478 2 2 6.478 2 12C2 17.522 6.478 22 12 22C17.522 22 22 17.522 22 12C22 6.478 17.522 2 12 2Z'),
   venue: new Path2D('M5.84324 4.56908C9.24363 1.16873 14.7563 1.1687 18.1566 4.56908C21.5568 7.96947 21.5569 13.4822 18.1566 16.8825L16.9701 18.0563C16.0953 18.915 14.9596 20.0193 13.5639 21.3688C12.6918 22.2118 11.308 22.2118 10.436 21.3688L6.94479 17.9723C6.50618 17.5416 6.13901 17.1783 5.84324 16.8825C2.44289 13.4821 2.44299 7.96948 5.84324 4.56908ZM11.9994 8.0007C10.3426 8.00073 8.99946 9.34385 8.99946 11.0007C8.99962 12.6574 10.3427 14.0006 11.9994 14.0007C13.6562 14.0007 14.9993 12.6574 14.9994 11.0007C14.9994 9.34383 13.6563 8.0007 11.9994 8.0007Z'),
+  cta: new Path2D('M9 7C9.55228 7 10 7.44772 10 8C10 8.51284 9.61396 8.93551 9.11662 8.99327L9 9H7C5.34315 9 4 10.3431 4 12C4 13.5977 5.24892 14.9037 6.82373 14.9949L7 15H9C9.55228 15 10 15.4477 10 16C10 16.5128 9.61396 16.9355 9.11662 16.9933L9 17H7C4.23858 17 2 14.7614 2 12C2 9.31125 4.12231 7.11818 6.78311 7.00462L7 7H9ZM17 7C19.7614 7 22 9.23858 22 12C22 14.6888 19.8777 16.8818 17.2169 16.9954L17 17H15C14.4477 17 14 16.5523 14 16C14 15.4872 14.386 15.0645 14.8834 15.0067L15 15H17C18.6569 15 20 13.6569 20 12C20 10.4023 18.7511 9.09634 17.1763 9.00509L17 9H15C14.4477 9 14 8.55228 14 8C14 7.48716 14.386 7.06449 14.8834 7.00673L15 7H17ZM7 11H17C17.5523 11 18 11.4477 18 12C18 12.5128 17.614 12.9355 17.1166 12.9933L17 13H7C6.44772 13 6 12.5523 6 12C6 11.4872 6.38604 11.0645 6.88338 11.0067L7 11H17H7Z'),
 };
 
-// Talk: the topic beside the speaker, with date, time and place in one bar below.
+// Talk: the topic across the full width, then when and where beside the speaker. The link has its own
+// full-width bar, so even a long meeting link stays in one piece.
 function talk(ctx, m, T, over) {
-  brandLine(ctx, m, T, over);
-  const [cx, cy, r] = [812, 434, 212];
-  let photo = emptyPhoto(cx - r, cy - r, r * 2, r * 2);
-  rings(ctx, cx, cy, r);
-  if (m.photo) {
-    photo = persona(ctx, m, T, cx, cy, r);
-    if (m.art) {
-      sheet(ctx, T, cx + 66, cy + 84, 138, 138, 69, 1);
-      drawArt(ctx, m.art, cx + 135, cy + 153, 96);
-    }
-  } else {
-    disc(ctx, T, cx, cy, r);
-    drawArt(ctx, m.art, cx, cy, 300);
-  }
-  column(ctx, m, over, { x: M, width: 500, top: TOP, bottom: 690, at: 'center' }, [
-    ['leadin', { ...LEAD, lines: 2 }, 0, T.soft],
-    ['headline', { ...TITLE, max: 104, lines: 5, balance: false }, 6, T.ink],
-  ]);
-  const ids = ['date', 'time', 'venue'].filter((id) => cleanText(m.values[id]));
-  if (!ids.length) return photo;
-  const c = { x: M, y: 736, w: S - M * 2, h: 280 };
-  sheet(ctx, T, c.x, c.y, c.w, c.h);
-  const each = c.w / ids.length;
-  ids.forEach((id, i) => {
-    const x = c.x + each * i;
-    if (i) {
-      ctx.fillStyle = alpha(T.d, 0.12);
-      ctx.fillRect(x, c.y + 44, 2, c.h - 88);
-    }
-    tile(ctx, x + 36, c.y + 40, 68, 68, 20);
-    paint(ctx, lin(ctx, x + 36, c.y + 40, x + 104, c.y + 108, accent(T, i)));
+  const W = S - M * 2;
+  const badge = (id, x, y, i) => {
+    tile(ctx, x, y, 64, 64, 18);
+    paint(ctx, lin(ctx, x, y, x + 64, y + 64, accent(T, i)));
     ctx.save();
-    ctx.translate(x + 51, c.y + 55);
-    ctx.scale(38 / 24, 38 / 24);
+    ctx.translate(x + 14, y + 14);
+    ctx.scale(1.5, 1.5);
     ctx.fillStyle = '#FFFFFF';
     ctx.fill(ICONS[id]);
     ctx.restore();
-    const b = fit(ctx, m.values[id], { weight: 600, max: 36, min: 25, lines: 3, lh: 1.2, width: each - 60 });
-    drawBlock(ctx, b, x + 36, c.y + 130, T.ink);
-    if (b.truncated) over.add(id);
+  };
+  heading(ctx, m, T, over);
+  column(ctx, m, over, { x: M, width: W, top: 150, bottom: 452, at: 'center' }, [
+    ['leadin', LEAD, 0, T.soft],
+    ['headline', { ...TITLE, max: 116, min: 40, lines: 3 }, 4, T.title || T.ink],
+  ]);
+
+  const link = fit(ctx, m.values.cta, { weight: 600, max: 40, min: 21, lines: 4, lh: 1.24, width: W - 160, prefer: 0.7, breakable: true });
+  let bottom = BOTTOM;
+  if (link) {
+    const h = Math.max(108, link.height + 44);
+    const y = BOTTOM - h;
+    sheet(ctx, T, M, y, W, h, 36);
+    badge('cta', M + 32, y + (h - 64) / 2, 3);
+    drawBlock(ctx, link, M + 120, y + (h - link.height) / 2, T.hi);
+    if (link.truncated) over.add('cta');
+    bottom = y - 24;
+  }
+
+  const y = 480;
+  const H = bottom - y;
+  const ids = ['date', 'time', 'venue'].filter((id) => cleanText(m.values[id]));
+  const picture = Boolean(m.photo || m.art);
+  const card = ids.length ? (picture ? 580 : W) : 0;
+  let photo = null;
+  if (picture) {
+    const p = { x: M + (card ? card + 24 : 0), w: W - (card ? card + 24 : 0) };
+    const cx = p.x + p.w / 2;
+    const cy = y + H / 2;
+    const shape = new Path2D();
+    shape.roundRect(p.x, y, p.w, H, 40);
+    lift(ctx, T, shape, 56, 22, 0.2);
+    photo = drawPhoto(ctx, m, T, (c, ...a) => tile(c, ...a, 40), p.x, y, p.w, H, { figure: false, fill: lin(ctx, 0, y, 0, y + H, [wash(T), shade(T.fill[0], 0.62)]) });
+    if (m.photo) {
+      if (m.art) {
+        sheet(ctx, T, p.x + p.w - 128, y + H - 128, 108, 108, 54, 1);
+        drawArt(ctx, m.art, p.x + p.w - 74, y + H - 74, 76);
+      }
+    } else {
+      ctx.save();
+      ctx.clip(shape);
+      rings(ctx, cx, cy, 128);
+      drawArt(ctx, m.art, cx, cy, Math.min(270, H - 60));
+      ctx.restore();
+    }
+  }
+  if (!card) return photo;
+
+  sheet(ctx, T, M, y, card, H);
+  const gap = 20;
+  const spec = { weight: 600, min: 24, lines: 3, lh: 1.2, width: card - 156, prefer: 0.82 };
+  let size = 39;
+  let rows;
+  let total;
+  do {
+    rows = ids.map((id) => fit(ctx, m.values[id], { ...spec, max: size }));
+    total = rows.reduce((sum, b) => sum + Math.max(64, b.height), 0) + gap * (rows.length - 1);
+    size -= 1;
+  } while (total > H - 56 && size >= 24);
+  const extra = Math.min(28, Math.max(0, H - 56 - total) / (rows.length + 1));
+  let top = y + (H - total - extra * (rows.length - 1)) / 2;
+  rows.forEach((b, i) => {
+    const h = Math.max(64, b.height);
+    badge(ids[i], M + 32, top + (h - 64) / 2, i);
+    drawBlock(ctx, b, M + 120, top + (h - b.height) / 2, T.ink);
+    if (b.truncated) over.add(ids[i]);
+    top += h + gap + extra;
   });
   return photo;
 }
 
 // Milestone: a tall photo beside the story.
 function milestone(ctx, m, T, over) {
-  const p = { x: 560, y: 40, w: S - 600, h: S - 80 };
+  heading(ctx, m, T, over);
+  const p = { x: 552, y: UNDER_HEAD, w: S - M - 552, h: BOTTOM - UNDER_HEAD };
   const shape = new Path2D();
   shape.roundRect(p.x, p.y, p.w, p.h, 44);
   lift(ctx, T, shape, 56, 22, 0.22);
   const photo = drawPhoto(ctx, m, T, (c, ...a) => tile(c, ...a, 44), p.x, p.y, p.w, p.h);
-  brandLine(ctx, m, T, over, { stacked: true, right: 536 });
   if (m.art) {
-    disc(ctx, T, M + 98, 280, 98);
-    drawArt(ctx, m.art, M + 98, 280, 140);
+    disc(ctx, T, M + 92, UNDER_HEAD + 100, 92);
+    drawArt(ctx, m.art, M + 92, UNDER_HEAD + 100, 132);
   }
-  column(ctx, m, over, { x: M, width: 456, top: m.art ? 410 : TOP + 20, bottom: BOTTOM, at: 'center' }, [
-    ['leadin', { ...LEAD, min: 26, lines: 2 }, 0, T.soft],
+  column(ctx, m, over, { x: M, width: 448, top: m.art ? 372 : UNDER_HEAD, bottom: BOTTOM, at: 'center' }, [
+    ['leadin', { ...LEAD, min: 26, lines: 2, prefer: 0.8 }, 0, T.soft],
     ['headline', { ...TITLE, max: 104, min: 40, lines: 4 }, 4, T.title || T.ink],
     ['subtitle', { ...LINK, max: 32, min: 24, lines: 2, chip: wash(T) }, 20, T.hi],
     ['message', { ...BODY, max: 34, min: 25, lines: 7 }, 20, T.ink],
@@ -568,7 +605,7 @@ function milestone(ctx, m, T, over) {
 
 // Tips: one card, big coloured numbers and hairlines between the points.
 function tips(ctx, m, T, over) {
-  brandLine(ctx, m, T, over);
+  heading(ctx, m, T, over);
   drawArt(ctx, m.art, S - M - 118, 292, 244);
   column(ctx, m, over, { x: M, width: m.art ? 660 : S - M * 2, top: TOP - 6, bottom: 408, at: 'center' }, [['headline', { ...TITLE, max: 92, lines: 3 }, 0, T.ink]]);
   const all = cleanText(m.values.points).split('\n').filter(Boolean);
@@ -605,23 +642,38 @@ function tips(ctx, m, T, over) {
   return null;
 }
 
-// Thought: the words alone on the page, signed below.
-function thought(ctx, m, T, over) {
-  brandLine(ctx, m, T, over, { hideName: true });
+// A pair of quotation marks. Closing marks are the same shape turned around, with (x, y) at their far corner.
+function quoteMarks(ctx, T, x, y, k, closing = false) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(closing ? -k : k, closing ? -k : k);
   [0, 1].forEach((i) => {
-    const x = M + i * 96;
-    const y = TOP + 6;
+    const q = i * 96;
     ctx.beginPath();
-    ctx.moveTo(x + 76, y);
-    ctx.bezierCurveTo(x + 26, y + 14, x, y + 54, x, y + 106);
-    ctx.arc(x + 37, y + 106, 37, Math.PI, Math.PI * 3);
-    ctx.bezierCurveTo(x + 10, y + 66, x + 36, y + 36, x + 76, y + 26);
+    ctx.moveTo(q + 76, 0);
+    ctx.bezierCurveTo(q + 26, 14, q, 54, q, 106);
+    ctx.arc(q + 37, 106, 37, Math.PI, Math.PI * 3);
+    ctx.bezierCurveTo(q + 10, 66, q + 36, 36, q + 76, 26);
     ctx.closePath();
-    paint(ctx, lin(ctx, x, y, x + 76, y + 140, accent(T, i)));
+    paint(ctx, lin(ctx, q, 0, q + 76, 140, accent(T, closing ? 1 - i : i)));
   });
-  column(ctx, m, over, { x: M, width: S - M * 2, top: 346, bottom: 762 }, [
-    ['quote', { ...TITLE, max: 100, min: 38, lines: 8, lh: 1.14, balance: false }, 0, T.ink],
-  ]);
+  ctx.restore();
+}
+
+// Thought: the whole statement on a card between opening and closing quotation marks, signed below.
+function thought(ctx, m, T, over) {
+  heading(ctx, m, T, over);
+  // Quotation marks typed around the text would double the drawn ones.
+  const text = cleanText(m.values.quote).replace(/^["“„«]\s*([\s\S]+?)\s*["”“»]$/, '$1');
+  if (text) {
+    const c = { x: M, y: UNDER_HEAD, w: S - M * 2, h: 658 };
+    sheet(ctx, T, c.x, c.y, c.w, c.h, 44);
+    quoteMarks(ctx, T, c.x + 48, c.y + 48, 0.54);
+    quoteMarks(ctx, T, c.x + c.w - 48, c.y + c.h - 48, 0.54, true);
+    column(ctx, { ...m, values: { ...m.values, quote: text } }, over, { x: c.x + 48, width: c.w - 96, top: c.y + 148, bottom: c.y + c.h - 148, at: 'center' }, [
+      ['quote', { weight: 'italic 400', max: 74, min: 34, lines: 8, lh: 1.26, track: -0.01, balance: true }, 0, T.soft],
+    ]);
+  }
   const h = 176;
   const y = S - M - h;
   const pad = m.photo ? 166 : 48;
@@ -643,18 +695,19 @@ function thought(ctx, m, T, over) {
   return photo;
 }
 
-// Long post: one page with everything on it.
+// Long post: one page with everything on it. The page keeps the same margin on all four sides, and
+// its text lines up with the heading.
 function longPost(ctx, m, T, over) {
-  sheet(ctx, T, 40, 84, S - 80, S - 124, 44, 0.97);
-  brandLine(ctx, m, T, over, { y: 124 });
+  const outer = 24;
+  sheet(ctx, T, outer, outer, S - outer * 2, S - outer * 2, 44, 0.97);
+  heading(ctx, m, T, over);
+  const width = S - M * 2;
   const hasTitle = Boolean(cleanText(m.values.headline));
-  const end = column(ctx, m, over, { x: M + 6, width: S - M * 2 - 12, top: 226, bottom: 380 }, [['headline', { ...TITLE, max: 70, min: 42, lines: 2, prefer: 0.7 }, 0, T.title || T.ink]]);
-  const c = { x: M - 36, y: (hasTitle ? end : 226) - 22, w: S - M * 2 + 72 };
-  c.h = S - 44 - c.y;
+  const end = column(ctx, m, over, { x: M, width, top: UNDER_HEAD, bottom: UNDER_HEAD + 154 }, [['headline', { ...TITLE, max: 70, min: 42, lines: 2, prefer: 0.7 }, 0, T.title || T.ink]]);
+  const start = hasTitle ? end + 16 : UNDER_HEAD;
   const text = cleanText(m.values.body);
   if (!text) return null;
-  const pad = 42;
-  const H = c.h - pad * 2;
+  const H = BOTTOM - start;
   const layout = (size) => {
     setFont(ctx, 400, size);
     const indent = size * 1.05;
@@ -666,13 +719,14 @@ function longPost(ctx, m, T, over) {
         return;
       }
       const bullet = /^[-*•]\s+/.test(raw);
-      wrap(ctx, raw.replace(/^[-*•]\s+/, ''), c.w - pad * 2 - (bullet ? indent : 0)).forEach((str, i) => {
+      wrap(ctx, raw.replace(/^[-*•]\s+/, ''), width - (bullet ? indent : 0)).forEach((str, i) => {
         rows.push({ str, y, x: bullet ? indent : 0, dot: bullet && i === 0 });
         y += size * 1.32;
       });
       if (bullet) y += size * 0.14;
     });
-    return { rows, height: y };
+    // Measured to the bottom of the last line's letters, not its line box.
+    return { rows, height: rows[rows.length - 1].y + size * 1.23 };
   };
   let size = 58;
   let block = layout(size);
@@ -682,75 +736,87 @@ function longPost(ctx, m, T, over) {
   }
   let { rows } = block;
   if (block.height > H) {
-    rows = rows.filter((r) => r.y + size * 1.32 <= H);
+    rows = rows.filter((r) => r.y + size * 1.23 <= H);
     const last = rows[rows.length - 1];
-    last.str = ellipsize(ctx, last.str, c.w - pad * 2 - last.x);
+    last.str = ellipsize(ctx, last.str, width - last.x);
     over.add('body');
   }
-  const top = c.y + pad + Math.max(0, (H - block.height) / 2);
+  // Open the lines up slightly so a full page ends exactly on the bottom margin.
+  const lastY = rows[rows.length - 1].y;
+  const stretch = lastY ? clamp((H - size * 1.23) / lastY, 1, 1.25) : 1;
+  const top = start + Math.max(0, (H - lastY * stretch - size * 1.23) / 2);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   rows.forEach((r) => {
-    const base = top + r.y + size * 1.01;
+    const base = top + r.y * stretch + size * 1.01;
     ctx.fillStyle = T.ink;
-    ctx.fillText(r.str, c.x + pad + r.x, base);
+    ctx.fillText(r.str, M + r.x, base);
     if (!r.dot) return;
-    circle(ctx, c.x + pad + size * 0.34, base - size * 0.33, size * 0.13);
+    circle(ctx, M + size * 0.34, base - size * 0.33, size * 0.13);
     paint(ctx, T.hi);
   });
   return null;
 }
 
-// Article: a cover that the title draws for itself (or a photo), with the story on a card in front.
+// Article: a link card, with a cover that the title draws for itself (or a photo) above the story.
 function article(ctx, m, T, over) {
-  const H = 600;
-  const photo = drawPhoto(ctx, m, T, rect, 0, 0, S, H, { figure: false, fill: lin(ctx, 0, 0, S, H, [wash(T), T.blobs[1], T.blobs[2]]) });
+  heading(ctx, m, T, over);
+  const c = { x: M, y: UNDER_HEAD, w: S - M * 2, h: BOTTOM - UNDER_HEAD };
+  const H = 372;
+  sheet(ctx, T, c.x, c.y, c.w, c.h, 44, 1);
+  ctx.save();
+  tile(ctx, c.x, c.y, c.w, c.h, 44);
+  ctx.clip();
+  const photo = drawPhoto(ctx, m, T, rect, c.x, c.y, c.w, H, { figure: false, fill: lin(ctx, c.x, c.y, c.x + c.w, c.y + H, [wash(T), T.blobs[1], T.blobs[2]]) });
   if (!m.photo) {
     const rnd = seeded(cleanText(m.values.headline));
-    ctx.save();
-    rect(ctx, 0, 0, S, H);
-    ctx.clip();
     const colors = accents(T);
     const first = Math.floor(rnd() * colors.length);
+    rect(ctx, c.x, c.y, c.w, H);
+    ctx.clip();
     for (let i = 0; i < 5; i += 1) {
-      const r = 130 + rnd() * 130;
-      const x = 90 + i * 225 + (rnd() - 0.5) * 120;
-      const y = 60 + rnd() * 330;
+      const r = 110 + rnd() * 120;
+      const x = c.x + 70 + i * 203 + (rnd() - 0.5) * 110;
+      const y = c.y + 30 + rnd() * (H - 60);
       const color = colors[(first + i) % colors.length];
       circle(ctx, x, y, r);
       ctx.globalAlpha = 0.82;
       paint(ctx, lin(ctx, x - r, y - r, x + r, y + r, [shade(color, 0.62), shade(color, 0.08)]));
       ctx.globalAlpha = 1;
     }
-    ctx.restore();
   }
-  const y = 436;
-  sheet(ctx, T, 40, y, S - 80, S - 40 - y, 44, 0.98);
-  column(ctx, m, over, { x: M + 20, width: S - M * 2 - 40, top: y + 40, bottom: 900, at: 'center' }, [
+  ctx.restore();
+  column(ctx, m, over, { x: c.x + 48, width: c.w - 96, top: c.y + H + 32, bottom: c.y + c.h - 40, at: 'center' }, [
     ['leadin', { ...LEAD, max: 38 }, 0, T.soft],
-    ['headline', { ...TITLE, max: 86, lines: 3 }, 2, T.ink],
+    ['headline', { ...TITLE, max: 88, lines: 3 }, 2, T.ink],
     ['body', { ...BODY, max: 36, lines: 3 }, 14, T.ink],
-    ['cta', { ...LINK, max: 34, chip: wash(T) }, 18, T.hi],
+    ['cta', { ...LINK, max: 34, chip: wash(T) }, 20, T.hi],
   ]);
-  brandLine(ctx, m, T, over, { y: 944 });
   return photo;
 }
 
-// Adventure: a mountain morning with one big number; a photo fills the post with the text on a card.
+// Adventure: a mountain morning with one big number; a photo fills the card, with the text over it.
 function adventure(ctx, m, T, over) {
-  const sky = lin(ctx, 0, 0, 0, 900, [T.blobs[0], shade(T.blobs[0], 0.5), '#FFF6E2', '#FFE7BF']);
-  const photo = drawPhoto(ctx, m, T, rect, 0, 0, S, S, { fill: sky, figure: false });
   if (m.photo) {
-    const y = 612;
-    sheet(ctx, T, 36, y, S - 72, S - 36 - y, 44);
-    column(ctx, m, over, { x: M + 12, width: S - M * 2 - 24, top: y + 24, bottom: 896, at: 'center' }, [
-      ['stat', { ...TITLE, max: 136, lines: 1, lh: 1.02 }, 0, T.title || T.ink],
-      ['headline', { ...LINK, max: 48, min: 32 }, 0, T.hi],
-      ['body', { ...BODY, max: 34, lines: 2 }, 6, T.ink],
-    ]);
-    brandLine(ctx, m, T, over, { y: 942 });
+    heading(ctx, m, T, over);
+    const p = { x: M, y: UNDER_HEAD, w: S - M * 2, h: BOTTOM - UNDER_HEAD };
+    const shape = new Path2D();
+    shape.roundRect(p.x, p.y, p.w, p.h, 44);
+    lift(ctx, T, shape, 56, 22, 0.22);
+    const photo = drawPhoto(ctx, m, T, (c, ...a) => tile(c, ...a, 44), p.x, p.y, p.w, p.h);
+    if (['stat', 'headline', 'body'].some((id) => cleanText(m.values[id]))) {
+      const h = 292;
+      sheet(ctx, T, M + 24, BOTTOM - 24 - h, p.w - 48, h, 32);
+      column(ctx, m, over, { x: M + 64, width: p.w - 128, top: BOTTOM - h, bottom: BOTTOM - 48, at: 'center' }, [
+        ['stat', { ...TITLE, max: 124, lines: 1, lh: 1.02 }, 0, T.title || T.ink],
+        ['headline', { ...LINK, max: 46, min: 32 }, 0, T.hi],
+        ['body', { ...BODY, max: 33, lines: 2 }, 4, T.ink],
+      ]);
+    }
     return photo;
   }
+  const sky = lin(ctx, 0, 0, 0, 900, [T.blobs[0], shade(T.blobs[0], 0.5), '#FFF6E2', '#FFE7BF']);
+  const photo = drawPhoto(ctx, m, T, rect, 0, 0, S, S, { fill: sky, figure: false });
   const [light, deep] = T.fill;
   const glow = ctx.createRadialGradient(812, 520, 0, 812, 520, 420);
   glow.addColorStop(0, 'rgba(255,226,150,0.95)');
@@ -784,7 +850,7 @@ function adventure(ctx, m, T, over) {
   snow([[430, 470], [262, 670], [318, 642], [352, 694], [398, 634], [440, 690], [452, 590]], ['#FFFFFF', '#FFFFFF']);
   snow([[430, 470], [452, 590], [440, 690], [486, 640], [522, 690], [556, 636], [598, 670]], [shade(light, 0.86), shade(light, 0.74)]);
   range([[60, 810, 420], [860, 760, 470]], S1, [shade(light, 0.24), shade(light, 0.52)], [shade(deep, 0.12), shade(light, 0.38)]);
-  brandLine(ctx, m, T, over);
+  heading(ctx, m, T, over);
   column(ctx, m, over, { x: M, width: S - M * 2, top: TOP - 10, bottom: 440 }, [
     ['stat', { ...TITLE, max: 204, lines: 1, lh: 1 }, 0, T.title || T.ink],
     ['headline', { ...LINK, max: 56, min: 34 }, 2, T.ink],
@@ -802,7 +868,7 @@ function adventure(ctx, m, T, over) {
 // Announcement: poster type, with the illustration on a disc.
 function announcement(ctx, m, T, over) {
   if (m.art) rings(ctx, 786, 776, 224);
-  brandLine(ctx, m, T, over);
+  heading(ctx, m, T, over);
   column(ctx, m, over, { x: M, width: S - M * 2, top: TOP + 6, bottom: 500 }, [
     ['headline', { ...TITLE, max: 138, lines: 2 }, 0, T.ink],
     ['highlight', { ...TITLE, max: 138, lines: 2 }, 0, T.title || T.hi],
@@ -822,7 +888,7 @@ function announcement(ctx, m, T, over) {
 function congratulations(ctx, m, T, over) {
   const [cx, cy, r] = [310, 660, 246];
   rings(ctx, cx, cy, r);
-  brandLine(ctx, m, T, over);
+  heading(ctx, m, T, over);
   column(ctx, m, over, { x: M, width: S - M * 2, top: TOP - 10, bottom: 336, at: 'center' }, [['headline', { ...TITLE, max: 150, lines: 1 }, 0, T.title || T.hi]]);
   const photo = persona(ctx, m, T, cx, cy, r);
   if (m.art) {
@@ -841,7 +907,7 @@ function congratulations(ctx, m, T, over) {
 
 // Thank you: a letter coming out of its envelope.
 function thankYou(ctx, m, T, over) {
-  brandLine(ctx, m, T, over);
+  heading(ctx, m, T, over);
   const [light, deep] = T.fill;
   const e = { x: 56, y: 700, w: S - 112, h: 330, r: 44 };
   const back = new Path2D();
@@ -932,7 +998,7 @@ function birthday(ctx, m, T, over) {
   balloon(934, 322, 118, c1);
   balloon(238, 548, 92, c2);
   balloon(856, 556, 88, c4);
-  brandLine(ctx, m, T, over);
+  heading(ctx, m, T, over);
   const photo = persona(ctx, m, T, S / 2, 446, 262);
   column(ctx, m, over, { x: S / 2, width: S - M * 2, top: 742, bottom: BOTTOM + 8, at: 'center', align: 'center' }, [
     ['headline', { ...TITLE, max: 118, lines: 1 }, 0, T.title || T.ink],
@@ -970,7 +1036,7 @@ function festival(ctx, m, T, over) {
     circle(ctx, cx + Math.sin(q) * 312, cy - Math.cos(q) * 312, 6);
     paint(ctx, tone(i, 24));
   }
-  brandLine(ctx, m, T, over);
+  heading(ctx, m, T, over);
   const r = 214;
   let photo = emptyPhoto(cx - r, cy - r, r * 2, r * 2);
   if (m.photo) photo = persona(ctx, m, T, cx, cy, r);

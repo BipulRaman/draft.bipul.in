@@ -5,9 +5,9 @@ Post Studio creates square social media posts in the personal brand of [Bipul Ra
 ## What it does
 
 - **Thirteen post types, each with its own design:** Project launch, Talk or event, Milestone, Tips, Thought, Long post, Article, Adventure, Announcement, Congratulations, Thank you, Birthday and Festival greetings.
-- **Long post:** for several paragraphs of text, with bullet points. The text shrinks to fit: roughly 800 characters with bullets, or 1,200 in plain paragraphs.
+- **Long post:** for several paragraphs of text, with bullet points. The text shrinks to fit: roughly 1,000 characters with bullets, or 1,500 in plain paragraphs.
 - **Festival templates:** 44 ready-made greetings for Indian festivals and national days. Picking one fills in the greeting, illustration and colours.
-- **Photo:** Talk, Milestone and Thought posts start with Bipul's portrait. Project launch takes a screenshot, Article a cover image and Adventure a full-size photo. Drag the photo in the preview to move it; pinch, scroll or use the slider to zoom.
+- **Photo:** Talk, Milestone and Thought posts start with Bipul's portrait. Project launch takes a screenshot, Article a cover image and Adventure a large photo. Drag the photo in the preview to move it; pinch, scroll or use the slider to zoom.
 - **Style:** three multi-colour themes, ten single-colour ones, all on light backgrounds, and 66 illustrations in natural colours. Article posts draw their own artwork from the title, so every article gets its own cover.
 - **Brand:** the logo (Bipul's by default, an uploaded file, or none), the name, and the website and handle.
 - **Export:** PNG at 1080 × 1080 or 2160 × 2160 px. Phones and tablets can also share straight to an app.

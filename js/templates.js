@@ -64,14 +64,16 @@ export const TEMPLATES = [
       line('headline', 'Topic', 80),
       line('date', 'Date', 50, { placeholder: 'Saturday, 23 January 2027' }),
       line('time', 'Time', 50, { placeholder: '11:00 AM IST' }),
-      line('venue', 'Venue or link', 70),
+      line('venue', 'Venue', 90, { placeholder: 'Online, or the hall and city' }),
+      line('cta', 'Link', 300, { placeholder: 'https://bipul.in', hint: 'Optional. Long meeting links fit too, but a short one is easier to type from an image.' }),
     ],
     defaults: {
       leadin: 'I’m speaking on',
       headline: 'Agentic developer tools',
       date: 'Saturday, 23 January 2027',
       time: '11:00 AM IST',
-      venue: 'Online, link at https://bipul.in',
+      venue: 'Online',
+      cta: 'https://bipul.in',
     },
   },
   {
@@ -103,7 +105,7 @@ export const TEMPLATES = [
     },
   },
   {
-    id: 'quote', label: 'Thought', layout: 'thought', theme: 'prism', art: null, photo: true, photoSlot: 'me', photoOptional: true, ownsName: true,
+    id: 'quote', label: 'Thought', layout: 'thought', theme: 'prism', art: null, photo: true, photoSlot: 'me', photoOptional: true,
     photoTitle: 'Add a photo of the author (optional)', photoHint: 'It sits next to the author’s name.',
     fields: [
       para('quote', 'Thought', 260),
@@ -120,7 +122,7 @@ export const TEMPLATES = [
     id: 'long', label: 'Long post', layout: 'longPost', theme: 'prism', art: null, photo: false,
     fields: [
       line('headline', 'Title', 90, { hint: 'Optional.' }),
-      para('body', 'Text', 3000, { rows: 12, hint: 'Leave an empty line between paragraphs. Start a line with - for a bullet. The text shrinks to fit: roughly 800 characters with bullets, or 1,200 in plain paragraphs.' }),
+      para('body', 'Text', 3000, { rows: 12, hint: 'Leave an empty line between paragraphs. Start a line with - for a bullet. The text shrinks to fit: roughly 1,000 characters with bullets, or 1,500 in plain paragraphs.' }),
     ],
     defaults: {
       headline: 'Why I keep building small tools',
@@ -145,7 +147,7 @@ export const TEMPLATES = [
   },
   {
     id: 'adventure', label: 'Adventure', layout: 'adventure', theme: 'sky', art: null, photo: true, photoSlot: 'adventure', photoOptional: true,
-    photoTitle: 'Add a photo (optional)', photoHint: 'It fills the whole post. Without one, you get a drawn mountain scene.',
+    photoTitle: 'Add a photo (optional)', photoHint: 'It fills the card. Without one, you get a drawn mountain scene.',
     fields: [
       line('headline', 'Place', 50),
       line('stat', 'Big number', 24, { hint: 'For example, the altitude or distance.' }),

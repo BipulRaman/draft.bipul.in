@@ -4,7 +4,7 @@ Post Studio bundles the following third-party assets. The illustrations in `js/a
 
 ## Fluent System Icons
 
-Interface icons inlined in `index.html`, and the calendar, clock and location icons in `js/renderer.js`, come from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons).
+Interface icons inlined in `index.html`, and the calendar, clock, location and link icons in `js/renderer.js`, come from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons).
 
 ```
 MIT License
