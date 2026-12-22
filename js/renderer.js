@@ -1,0 +1,1014 @@
+// Canvas renderer for square posts. Everything is laid out in a 1080 × 1080 coordinate space and
+// scaled at draw time, so the live preview, the thumbnails and the exported file are one picture.
+// The visual language is Fluent: Segoe type, soft light, white cards and gentle depth.
+
+export const POST_SIZE = 1080;
+export const ZOOM_RANGE = { min: 1, max: 4 };
+const FONT_STACK = '"Segoe UI Variable Display", "Segoe UI", Selawik, "Nirmala UI", "Noto Sans Devanagari", system-ui, sans-serif';
+
+const TAU = Math.PI * 2;
+const S = POST_SIZE;
+const M = 64;
+const LOGO = 54;
+const HEAD_Y = 58;
+const TOP = 176;
+const BOTTOM = 1016;
+
+const hasLetterSpacing = typeof CanvasRenderingContext2D !== 'undefined' && 'letterSpacing' in CanvasRenderingContext2D.prototype;
+const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+
+let unit = 1;
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const alpha = (hex, a) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+// t > 0 mixes towards white, t < 0 towards black.
+const shade = (hex, t) => {
+  const n = parseInt(hex.slice(1), 16);
+  const to = t > 0 ? 255 : 0;
+  return `#${[16, 8, 0].map((b) => Math.round(((n >> b) & 255) + (to - ((n >> b) & 255)) * Math.abs(t)).toString(16).padStart(2, '0')).join('')}`;
+};
+const graphemes = (s) => (segmenter ? Array.from(segmenter.segment(s), (x) => x.segment) : Array.from(s));
+
+// ---------------------------------------------------------------- images
+
+const imageSize = (img) => ({ w: img.naturalWidth || img.width || 512, h: img.naturalHeight || img.height || 512 });
+
+// Shrinking a large photo in one canvas step looks rough, so each source keeps a cached chain of
+// high-quality halvings and draws from the closest one.
+const levelCache = new WeakMap();
+function mipLevels(img) {
+  let chain = levelCache.get(img);
+  if (chain) return chain;
+  let { w, h } = imageSize(img);
+  let src = img;
+  chain = [{ src, w, h }];
+  while (w > 48 && h > 48) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w / 2));
+    canvas.height = Math.max(1, Math.round(h / 2));
+    const c = canvas.getContext('2d');
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(src, 0, 0, canvas.width, canvas.height);
+    src = canvas;
+    w = canvas.width;
+    h = canvas.height;
+    chain.push({ src, w, h });
+  }
+  levelCache.set(img, chain);
+  return chain;
+}
+
+function drawImageSmooth(ctx, img, x, y, w, h, scale = unit) {
+  const need = Math.max(w, h) * scale;
+  const chain = mipLevels(img);
+  let pick = chain[0];
+  for (const level of chain) {
+    if (Math.max(level.w, level.h) < need) break;
+    pick = level;
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(pick.src, x, y, w, h);
+}
+
+// Fits the whole logo inside a square box centred on (cx, cy), keeping its proportions.
+export function drawLogo(ctx, img, cx, cy, box, scale = unit) {
+  const { w, h } = imageSize(img);
+  const s = box / Math.max(w, h);
+  drawImageSmooth(ctx, img, cx - (w * s) / 2, cy - (h * s) / 2, w * s, h * s, scale);
+}
+
+// Illustrations are SVG, so they are drawn directly and stay sharp at any size.
+function drawArt(ctx, img, cx, cy, size) {
+  if (img) ctx.drawImage(img, cx - size / 2, cy - size / 2, size, size);
+}
+
+// ---------------------------------------------------------------- shapes
+
+const circle = (ctx, cx, cy, r) => {
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, TAU);
+  ctx.closePath();
+};
+const arch = (ctx, x, y, w, h) => {
+  ctx.beginPath();
+  ctx.moveTo(x, y + h);
+  ctx.lineTo(x, y + w / 2);
+  ctx.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0);
+  ctx.lineTo(x + w, y + h);
+  ctx.closePath();
+};
+const rect = (ctx, x, y, w, h, r = 0) => {
+  ctx.beginPath();
+  if (r) ctx.roundRect(x, y, w, h, r);
+  else ctx.rect(x, y, w, h);
+  ctx.closePath();
+};
+const paint = (ctx, color) => {
+  ctx.fillStyle = color;
+  ctx.fill();
+};
+const lin = (ctx, x0, y0, x1, y1, colors) => {
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  colors.forEach((c, i) => g.addColorStop(i / (colors.length - 1), c));
+  return g;
+};
+
+// ---------------------------------------------------------------- materials
+
+// Canvas shadows ignore the transform, so their sizes are scaled by hand.
+function shadow(ctx, color, blur, y) {
+  ctx.shadowColor = color;
+  ctx.shadowBlur = blur * unit;
+  ctx.shadowOffsetY = y * unit;
+}
+
+// A shadow around a shape but not underneath it, so translucent cards stay clean.
+function lift(ctx, T, shape, blur = 44, y = 16, a = 0.2) {
+  ctx.save();
+  const outside = new Path2D();
+  outside.rect(-S, -S, S * 3, S * 3);
+  outside.addPath(shape);
+  ctx.clip(outside, 'evenodd');
+  shadow(ctx, alpha(T.d, a), blur, y);
+  ctx.fillStyle = '#000000';
+  ctx.fill(shape);
+  ctx.restore();
+}
+
+// Acrylic: a translucent sheet with a bright edge, floating over the bloom.
+function acrylic(ctx, T, shape) {
+  lift(ctx, T, shape);
+  ctx.fillStyle = 'rgba(255,255,255,0.66)';
+  ctx.fill(shape);
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+  ctx.lineWidth = 2;
+  ctx.stroke(shape);
+}
+function disc(ctx, T, cx, cy, r) {
+  const shape = new Path2D();
+  shape.arc(cx, cy, r, 0, TAU);
+  acrylic(ctx, T, shape);
+}
+
+function backdrop(ctx, T) {
+  ctx.fillStyle = T.base;
+  ctx.fillRect(0, 0, S, S);
+  [[900, 160, 640], [1040, 960, 620], [60, 1000, 580], [120, 80, 500]].forEach(([x, y, r], i) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    [[0, 0.8], [0.35, 0.74], [0.6, 0.45], [0.8, 0.17], [1, 0]].forEach(([at, a]) => g.addColorStop(at, alpha(T.blobs[i], a)));
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  });
+}
+
+function seeded(text) {
+  let seed = 2166136261;
+  for (const ch of text) seed = Math.imul(seed ^ ch.codePointAt(0), 16777619);
+  return () => {
+    seed = Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x9e3779b9;
+    return ((seed ^ (seed >>> 13)) >>> 0) / 4294967296;
+  };
+}
+
+// The i-th accent as a gradient, deepened until white text on it reaches 3.3:1 contrast.
+const luminance = (hex) => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => {
+  const v = parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+  return sum + w * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+}, 0);
+function accent(T, i) {
+  if (!T.multi) return T.fill;
+  let c = T.multi[i % T.multi.length];
+  while (1.05 / (luminance(c) + 0.05) < 3.3) c = shade(c, -0.04);
+  return [c, shade(c, -0.2)];
+}
+
+const accents = (T) => T.multi || [shade(T.fill[0], 0.4), T.b, T.fill[0], shade(T.fill[1], 0.1)];
+
+// Quiet rings of light behind the main picture of a post.
+function rings(ctx, x, y, r) {
+  [1.62, 1.31].forEach((k) => {
+    circle(ctx, x, y, r * k);
+    paint(ctx, 'rgba(255,255,255,0.36)');
+  });
+}
+
+// A white card floating over the background.
+function sheet(ctx, T, x, y, w, h, r = 40, a = 0.95) {
+  const shape = new Path2D();
+  shape.roundRect(x, y, w, h, r);
+  lift(ctx, T, shape, 56, 22, 0.2);
+  ctx.fillStyle = `rgba(255,255,255,${a})`;
+  ctx.fill(shape);
+}
+const wash = (T) => shade(T.fill[0], 0.87);
+
+// Fills a shape with the post's photo, or with a simple figure while there is none.
+// px/py (−1…1) pan within the overflow, so the photo always covers the shape.
+function drawPhoto(ctx, m, T, shape, x, y, w, h, { fill = null, figure = true } = {}) {
+  ctx.save();
+  shape(ctx, x, y, w, h);
+  paint(ctx, fill || lin(ctx, x, y, x + w, y + h, [shade(T.fill[0], 0.7), shade(T.fill[0], 0.36)]));
+  ctx.clip();
+  const box = { x, y, w, h };
+  let geometry = { box, maxX: 0, maxY: 0, empty: true };
+  if (m.photo) {
+    const { image, tx } = m.photo;
+    const s = Math.max(w / image.width, h / image.height) * clamp(tx.zoom, ZOOM_RANGE.min, ZOOM_RANGE.max);
+    const iw = image.width * s;
+    const ih = image.height * s;
+    const maxX = (iw - w) / 2;
+    const maxY = (ih - h) / 2;
+    drawImageSmooth(ctx, image, x + w / 2 - iw / 2 + clamp(tx.px, -1, 1) * maxX, y + h / 2 - ih / 2 + clamp(tx.py, -1, 1) * maxY, iw, ih);
+    geometry = { box, maxX, maxY };
+  } else if (figure) {
+    const r = Math.min(w, h) * 0.18;
+    const cx = x + w / 2;
+    const cy = y + h * 0.4;
+    circle(ctx, cx, cy, r);
+    paint(ctx, 'rgba(255,255,255,0.92)');
+    arch(ctx, cx - r * 2, cy + r * 1.35, r * 4, h);
+    paint(ctx, lin(ctx, 0, cy + r, 0, y + h, ['rgba(255,255,255,0.92)', 'rgba(255,255,255,0.6)']));
+  }
+  ctx.restore();
+  return geometry;
+}
+
+// The person: a round photo in a glass ring.
+function persona(ctx, m, T, cx, cy, r) {
+  disc(ctx, T, cx, cy, r);
+  const i = r - Math.max(10, r * 0.07);
+  return drawPhoto(ctx, m, T, round, cx - i, cy - i, i * 2, i * 2);
+}
+const tile = (ctx, x, y, w, h, r = 36) => rect(ctx, x, y, w, h, r);
+
+const round = (ctx, x, y, w) => circle(ctx, x + w / 2, y + w / 2, w / 2);
+
+// ---------------------------------------------------------------- text
+
+function setFont(ctx, weight, size, tracking = 0) {
+  ctx.font = `${weight} ${size}px ${FONT_STACK}`;
+  if (hasLetterSpacing) ctx.letterSpacing = `${(tracking * size).toFixed(2)}px`;
+}
+
+export function cleanText(text) {
+  return String(text ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function wrap(ctx, text, maxWidth) {
+  const lines = [];
+  for (const para of text.split('\n')) {
+    const words = para.split(' ').filter(Boolean);
+    if (!words.length) {
+      lines.push('');
+      continue;
+    }
+    let line = '';
+    for (const word of words) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        line = candidate;
+        continue;
+      }
+      if (line) lines.push(line);
+      if (ctx.measureText(word).width <= maxWidth) {
+        line = word;
+        continue;
+      }
+      let chunk = '';
+      for (const g of graphemes(word)) {
+        if (chunk && ctx.measureText(chunk + g).width > maxWidth) {
+          lines.push(chunk);
+          chunk = g;
+        } else {
+          chunk += g;
+        }
+      }
+      line = chunk;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+// Like CSS text-wrap: balance — the narrowest width that keeps the same number of lines and breaks no word.
+function wrapBalanced(ctx, text, maxWidth) {
+  const greedy = wrap(ctx, text, maxWidth);
+  if (greedy.length < 2) return greedy;
+  let lo = Math.min(maxWidth, Math.max(maxWidth * 0.35, ...text.split(/\s+/).map((word) => ctx.measureText(word).width)));
+  let hi = maxWidth;
+  for (let i = 0; i < 12; i += 1) {
+    const mid = (lo + hi) / 2;
+    if (wrap(ctx, text, mid).length > greedy.length) lo = mid;
+    else hi = mid;
+  }
+  return wrap(ctx, text, hi);
+}
+
+function ellipsize(ctx, line, width) {
+  let parts = graphemes(line);
+  while (parts.length && ctx.measureText(`${parts.join('')}…`).width > width) parts = parts.slice(0, -1);
+  return `${parts.join('').replace(/[\s,.;:–—-]+$/u, '')}…`;
+}
+
+// Picks the largest size in [min, max × k] that fits within the line limit without breaking a word;
+// truncates at min. k only lowers the ceiling, so text never drops below its legible minimum.
+function fit(ctx, text, spec, k = 1) {
+  const value = cleanText(text);
+  if (!value) return null;
+  const { weight, min, width, track = 0 } = spec;
+  const words = value.split(/\s+/);
+  const layout = (size) => {
+    setFont(ctx, weight, size, track);
+    return spec.balance ? wrapBalanced(ctx, value, width) : wrap(ctx, value, width);
+  };
+  const breaksWord = () => words.some((word) => ctx.measureText(word).width > width);
+  let size = Math.max(min, spec.max * k);
+  let lines = layout(size);
+  while ((lines.length > spec.lines || breaksWord()) && size > min) {
+    size = Math.max(min, size - Math.max(0.5, size * 0.03));
+    lines = layout(size);
+  }
+  // spec.prefer: shrink to this share of the size if that keeps a short text on one line.
+  if (spec.prefer && lines.length > 1) {
+    const small = Math.max(min, size * spec.prefer);
+    if (layout(small).length === 1) {
+      size = small;
+      while (layout(size * 1.02).length === 1) size *= 1.02;
+    }
+    lines = layout(size);
+  }
+  const truncated = lines.length > spec.lines;
+  if (truncated) {
+    lines = lines.slice(0, spec.lines);
+    lines[lines.length - 1] = ellipsize(ctx, lines[lines.length - 1], width);
+  }
+  const lineH = size * spec.lh;
+  return { weight, track, size, lines, widths: lines.map((l) => ctx.measureText(l).width), lineH, height: lines.length * lineH, truncated };
+}
+
+function drawBlock(ctx, block, x, top, color, align = 'left') {
+  setFont(ctx, block.weight, block.size, block.track);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  const wide = Math.max(...block.widths);
+  const start = align === 'center' ? x - wide / 2 : align === 'right' ? x - wide : x;
+  ctx.fillStyle = Array.isArray(color) ? lin(ctx, start, 0, start + wide, 0, color) : color;
+  block.lines.forEach((line, i) => {
+    const w = block.widths[i];
+    const left = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+    ctx.fillText(line, left, top + i * block.lineH + block.lineH / 2 + block.size * 0.35);
+  });
+  if (hasLetterSpacing) ctx.letterSpacing = '0px';
+}
+
+const TITLE = { weight: 600, min: 46, lh: 1.08, track: -0.022, balance: true };
+const BODY = { weight: 400, max: 38, min: 28, lines: 4, lh: 1.36 };
+const LEAD = { weight: 400, max: 42, min: 30, lines: 1, lh: 1.25 };
+const LINK = { weight: 600, max: 38, min: 26, lines: 1, lh: 1.25 };
+
+// A column of text fields. The whole column scales down together until it fits between top and bottom.
+// items: [field id, type spec, gap above, colour]
+function column(ctx, m, over, box, items) {
+  const { x, width, top, bottom, at = 'top', align = 'left' } = box;
+  const H = bottom - top;
+  let blocks;
+  let height;
+  const build = (k, cut = 0) => {
+    blocks = items
+      .map(([id, spec, gap, color]) => ({ id, gap: gap * k, color, b: fit(ctx, m.values[id], { width: width - (spec.chip ? 52 : 0), ...spec, lines: Math.max(1, spec.lines - cut) }, k), chip: spec.chip }))
+      .filter((it) => it.b);
+    blocks.forEach((it) => { it.h = it.b.height + (it.chip ? 24 : 0); });
+    height = blocks.reduce((sum, it, i) => sum + it.h + (i ? it.gap : 0), 0);
+  };
+  build(1);
+  for (let k = 0.95; height > H && k > 0.3; k -= 0.05) build(k);
+  for (let cut = 1; height > H && cut < 4; cut += 1) build(0.3, cut);
+  let y = at === 'bottom' ? bottom - height : at === 'center' ? top + (H - height) / 2 : top;
+  y = Math.max(top, y);
+  blocks.forEach((it, i) => {
+    if (i) y += it.gap;
+    if (it.chip) {
+      const w = Math.max(...it.b.widths) + 52;
+      rect(ctx, align === 'center' ? x - w / 2 : x, y, w, it.h, Math.min(it.h / 2, 32));
+      paint(ctx, it.chip);
+      drawBlock(ctx, it.b, align === 'center' ? x : x + 26, y + 12, it.color, align);
+    } else drawBlock(ctx, it.b, x, y, it.color, align);
+    if (it.b.truncated) over.add(it.id);
+    y += it.h;
+  });
+  return y;
+}
+
+// ---------------------------------------------------------------- brand line
+
+// Logo and name on the left, website and handle on the right; stacked beside the logo where the
+// composition leaves a narrower space.
+function brandLine(ctx, m, T, over, { y = HEAD_Y, right = S - M, stacked = false, ink = T.ink, soft = T.soft, hideName = false } = {}) {
+  const showLogo = m.brand.showLogo !== false;
+  const cy = y + LOGO / 2;
+  let x = M;
+  if (showLogo) {
+    if (m.logo) drawLogo(ctx, m.logo, x + LOGO / 2, cy, LOGO);
+    x += LOGO + 16;
+  }
+  const line = (text, weight, max, width) => fit(ctx, text, { weight, max, min: 21, lines: 1, lh: 1.2, width, track: weight === 600 ? -0.01 : 0 });
+  const name = hideName ? null : line(m.brand.name, 600, 34, stacked ? right - x : (right - x) * 0.5);
+  const used = name && !stacked ? name.widths[0] + 28 : 0;
+  const tag = line(m.brand.tagline, 400, 27, right - x - used);
+  if (name?.truncated) over.add('brandName');
+  if (tag?.truncated) over.add('brandTagline');
+  if (stacked) {
+    let top = cy - ((name?.height || 0) + (tag?.height || 0)) / 2;
+    if (name) drawBlock(ctx, name, x, top, ink);
+    top += name?.height || 0;
+    if (tag) drawBlock(ctx, tag, x, top, soft);
+    return;
+  }
+  if (name) drawBlock(ctx, name, x, cy - name.height / 2, ink);
+  if (tag) drawBlock(ctx, tag, right, cy - tag.height / 2, soft, 'right');
+}
+
+// ---------------------------------------------------------------- compositions
+
+const emptyPhoto = (x, y, w, h) => ({ box: { x, y, w, h }, maxX: 0, maxY: 0, empty: true });
+
+// Project launch: a desktop window rising from the bottom edge. With a screenshot, the illustration becomes the app icon.
+function launch(ctx, m, T, over) {
+  brandLine(ctx, m, T, over);
+  const icon = m.photo && m.art;
+  if (icon) {
+    sheet(ctx, T, S - M - 156, TOP + 6, 156, 156, 38);
+    drawArt(ctx, m.art, S - M - 78, TOP + 84, 118);
+  }
+  column(ctx, m, over, { x: M, width: S - M * 2 - (icon ? 190 : 0), top: TOP, bottom: 574, at: 'center' }, [
+    ['leadin', LEAD, 0, T.soft],
+    ['headline', { ...TITLE, max: 148, lines: 2 }, 0, T.title || T.ink],
+    ['body', { ...BODY, lines: 3 }, 12, T.ink],
+    ['cta', { ...LINK, chip: wash(T) }, 22, T.hi],
+  ]);
+  const w = { x: 128, y: 624, w: 824, h: 560, bar: 62 };
+  sheet(ctx, T, w.x, w.y, w.w, w.h, 26, 1);
+  ctx.save();
+  tile(ctx, w.x, w.y, w.w, w.h, 26);
+  ctx.clip();
+  const body = [w.x, w.y + w.bar, w.w, S - w.y - w.bar];
+  const photo = drawPhoto(ctx, m, T, rect, ...body, { figure: false, fill: lin(ctx, 0, body[1], 0, S, [wash(T), shade(T.fill[0], 0.62)]) });
+  if (!m.photo) {
+    [330, 240, 160].forEach((r) => {
+      circle(ctx, S / 2, body[1] + body[3] / 2, r);
+      paint(ctx, 'rgba(255,255,255,0.34)');
+    });
+    drawArt(ctx, m.art, S / 2, body[1] + body[3] / 2, 330);
+  }
+  ctx.restore();
+  ctx.strokeStyle = T.ink;
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  const cy = w.y + w.bar / 2;
+  const right = w.x + w.w - 36;
+  ctx.beginPath();
+  ctx.moveTo(right - 146, cy);
+  ctx.lineTo(right - 128, cy);
+  ctx.roundRect(right - 77, cy - 9, 18, 18, 4);
+  ctx.moveTo(right - 9, cy - 9);
+  ctx.lineTo(right + 9, cy + 9);
+  ctx.moveTo(right + 9, cy - 9);
+  ctx.lineTo(right - 9, cy + 9);
+  ctx.stroke();
+  tile(ctx, w.x + 24, cy - 13, 26, 26, 7);
+  paint(ctx, lin(ctx, w.x + 24, cy - 13, w.x + 50, cy + 13, T.fill));
+  const title = fit(ctx, cleanText(m.values.headline).replace(/\n/g, ' '), { weight: 400, max: 25, min: 25, lines: 1, lh: 1.2, width: 500 });
+  if (title) drawBlock(ctx, title, w.x + 64, cy - title.height / 2, T.ink);
+  return photo;
+}
+
+// Fluent System Icons (filled, 24 px grid).
+const ICONS = typeof Path2D === 'undefined' ? {} : {
+  date: new Path2D('M21 8.5V17.75C21 19.5449 19.5449 21 17.75 21H6.25C4.45507 21 3 19.5449 3 17.75V8.5H21ZM7.25 15C6.55964 15 6 15.5596 6 16.25C6 16.9404 6.55964 17.5 7.25 17.5C7.94036 17.5 8.5 16.9404 8.5 16.25C8.5 15.5596 7.94036 15 7.25 15ZM12 15C11.3096 15 10.75 15.5596 10.75 16.25C10.75 16.9404 11.3096 17.5 12 17.5C12.6904 17.5 13.25 16.9404 13.25 16.25C13.25 15.5596 12.6904 15 12 15ZM7.25 10.5C6.55964 10.5 6 11.0596 6 11.75C6 12.4404 6.55964 13 7.25 13C7.94036 13 8.5 12.4404 8.5 11.75C8.5 11.0596 7.94036 10.5 7.25 10.5ZM12 10.5C11.3096 10.5 10.75 11.0596 10.75 11.75C10.75 12.4404 11.3096 13 12 13C12.6904 13 13.25 12.4404 13.25 11.75C13.25 11.0596 12.6904 10.5 12 10.5ZM16.75 10.5C16.0596 10.5 15.5 11.0596 15.5 11.75C15.5 12.4404 16.0596 13 16.75 13C17.4404 13 18 12.4404 18 11.75C18 11.0596 17.4404 10.5 16.75 10.5ZM17.75 3C19.5449 3 21 4.45507 21 6.25V7H3V6.25C3 4.45507 4.45507 3 6.25 3H17.75Z'),
+  time: new Path2D('M15.25 13.5H11.25C10.836 13.5 10.5 13.164 10.5 12.75V6.75C10.5 6.336 10.836 6 11.25 6C11.664 6 12 6.336 12 6.75V12H15.25C15.664 12 16 12.336 16 12.75C16 13.164 15.664 13.5 15.25 13.5ZM12 2C6.478 2 2 6.478 2 12C2 17.522 6.478 22 12 22C17.522 22 22 17.522 22 12C22 6.478 17.522 2 12 2Z'),
+  venue: new Path2D('M5.84324 4.56908C9.24363 1.16873 14.7563 1.1687 18.1566 4.56908C21.5568 7.96947 21.5569 13.4822 18.1566 16.8825L16.9701 18.0563C16.0953 18.915 14.9596 20.0193 13.5639 21.3688C12.6918 22.2118 11.308 22.2118 10.436 21.3688L6.94479 17.9723C6.50618 17.5416 6.13901 17.1783 5.84324 16.8825C2.44289 13.4821 2.44299 7.96948 5.84324 4.56908ZM11.9994 8.0007C10.3426 8.00073 8.99946 9.34385 8.99946 11.0007C8.99962 12.6574 10.3427 14.0006 11.9994 14.0007C13.6562 14.0007 14.9993 12.6574 14.9994 11.0007C14.9994 9.34383 13.6563 8.0007 11.9994 8.0007Z'),
+};
+
+// Talk: the topic beside the speaker, with date, time and place in one bar below.
+function talk(ctx, m, T, over) {
+  brandLine(ctx, m, T, over);
+  const [cx, cy, r] = [812, 434, 212];
+  let photo = emptyPhoto(cx - r, cy - r, r * 2, r * 2);
+  rings(ctx, cx, cy, r);
+  if (m.photo) {
+    photo = persona(ctx, m, T, cx, cy, r);
+    if (m.art) {
+      sheet(ctx, T, cx + 66, cy + 84, 138, 138, 69, 1);
+      drawArt(ctx, m.art, cx + 135, cy + 153, 96);
+    }
+  } else {
+    disc(ctx, T, cx, cy, r);
+    drawArt(ctx, m.art, cx, cy, 300);
+  }
+  column(ctx, m, over, { x: M, width: 500, top: TOP, bottom: 690, at: 'center' }, [
+    ['leadin', { ...LEAD, lines: 2 }, 0, T.soft],
+    ['headline', { ...TITLE, max: 104, lines: 5, balance: false }, 6, T.ink],
+  ]);
+  const ids = ['date', 'time', 'venue'].filter((id) => cleanText(m.values[id]));
+  if (!ids.length) return photo;
+  const c = { x: M, y: 736, w: S - M * 2, h: 280 };
+  sheet(ctx, T, c.x, c.y, c.w, c.h);
+  const each = c.w / ids.length;
+  ids.forEach((id, i) => {
+    const x = c.x + each * i;
+    if (i) {
+      ctx.fillStyle = alpha(T.d, 0.12);
+      ctx.fillRect(x, c.y + 44, 2, c.h - 88);
+    }
+    tile(ctx, x + 36, c.y + 40, 68, 68, 20);
+    paint(ctx, lin(ctx, x + 36, c.y + 40, x + 104, c.y + 108, accent(T, i)));
+    ctx.save();
+    ctx.translate(x + 51, c.y + 55);
+    ctx.scale(38 / 24, 38 / 24);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill(ICONS[id]);
+    ctx.restore();
+    const b = fit(ctx, m.values[id], { weight: 600, max: 36, min: 25, lines: 3, lh: 1.2, width: each - 60 });
+    drawBlock(ctx, b, x + 36, c.y + 130, T.ink);
+    if (b.truncated) over.add(id);
+  });
+  return photo;
+}
+
+// Milestone: a tall photo beside the story.
+function milestone(ctx, m, T, over) {
+  const p = { x: 560, y: 40, w: S - 600, h: S - 80 };
+  const shape = new Path2D();
+  shape.roundRect(p.x, p.y, p.w, p.h, 44);
+  lift(ctx, T, shape, 56, 22, 0.22);
+  const photo = drawPhoto(ctx, m, T, (c, ...a) => tile(c, ...a, 44), p.x, p.y, p.w, p.h);
+  brandLine(ctx, m, T, over, { stacked: true, right: 536 });
+  if (m.art) {
+    disc(ctx, T, M + 98, 280, 98);
+    drawArt(ctx, m.art, M + 98, 280, 140);
+  }
+  column(ctx, m, over, { x: M, width: 456, top: m.art ? 410 : TOP + 20, bottom: BOTTOM, at: 'center' }, [
+    ['leadin', { ...LEAD, min: 26, lines: 2 }, 0, T.soft],
+    ['headline', { ...TITLE, max: 104, min: 40, lines: 4 }, 4, T.title || T.ink],
+    ['subtitle', { ...LINK, max: 32, min: 24, lines: 2, chip: wash(T) }, 20, T.hi],
+    ['message', { ...BODY, max: 34, min: 25, lines: 7 }, 20, T.ink],
+  ]);
+  return photo;
+}
+
+// Tips: one card, big coloured numbers and hairlines between the points.
+function tips(ctx, m, T, over) {
+  brandLine(ctx, m, T, over);
+  drawArt(ctx, m.art, S - M - 118, 292, 244);
+  column(ctx, m, over, { x: M, width: m.art ? 660 : S - M * 2, top: TOP - 6, bottom: 408, at: 'center' }, [['headline', { ...TITLE, max: 92, lines: 3 }, 0, T.ink]]);
+  const all = cleanText(m.values.points).split('\n').filter(Boolean);
+  const points = all.slice(0, 4);
+  if (all.length > 4) over.add('points');
+  const cta = fit(ctx, m.values.cta, { ...LINK, max: 36, width: S - M * 2 - 104 });
+  if (cta?.truncated) over.add('cta');
+  if (!points.length && !cta) return null;
+  const c = { x: M, y: 452, w: S - M * 2, h: BOTTOM - 452 };
+  sheet(ctx, T, c.x, c.y, c.w, c.h);
+  const foot = cta ? cta.height + 40 : 0;
+  if (cta) drawBlock(ctx, cta, c.x + 52, c.y + c.h - 34 - cta.height, T.hi);
+  if (!points.length) return null;
+  const h = Math.min(150, (c.h - 36 - foot) / points.length);
+  const width = c.w - 104 - 84;
+  let size = 42;
+  let rows;
+  do {
+    rows = points.map((text) => fit(ctx, text, { weight: 400, max: size, min: Math.min(size, 26), lines: 2, lh: 1.2, width }));
+    size -= 1;
+  } while (size >= 26 && rows.some((b) => b.height > h - 18));
+  let y = c.y + 18 + (c.h - 36 - foot - h * points.length) / 2;
+  rows.forEach((b, i) => {
+    const n = fit(ctx, String(i + 1), { weight: 600, max: 66, min: 66, lines: 1, lh: 1, width: 80 });
+    drawBlock(ctx, n, c.x + 52, y + (h - n.height) / 2, accent(T, i)[0]);
+    drawBlock(ctx, b, c.x + 136, y + (h - b.height) / 2, T.ink);
+    if (b.truncated) over.add('points');
+    y += h;
+    if (i < rows.length - 1) {
+      ctx.fillStyle = alpha(T.d, 0.12);
+      ctx.fillRect(c.x + 136, y - 1, c.w - 188, 2);
+    }
+  });
+  return null;
+}
+
+// Thought: the words alone on the page, signed below.
+function thought(ctx, m, T, over) {
+  brandLine(ctx, m, T, over, { hideName: true });
+  [0, 1].forEach((i) => {
+    const x = M + i * 96;
+    const y = TOP + 6;
+    ctx.beginPath();
+    ctx.moveTo(x + 76, y);
+    ctx.bezierCurveTo(x + 26, y + 14, x, y + 54, x, y + 106);
+    ctx.arc(x + 37, y + 106, 37, Math.PI, Math.PI * 3);
+    ctx.bezierCurveTo(x + 10, y + 66, x + 36, y + 36, x + 76, y + 26);
+    ctx.closePath();
+    paint(ctx, lin(ctx, x, y, x + 76, y + 140, accent(T, i)));
+  });
+  column(ctx, m, over, { x: M, width: S - M * 2, top: 346, bottom: 762 }, [
+    ['quote', { ...TITLE, max: 100, min: 38, lines: 8, lh: 1.14, balance: false }, 0, T.ink],
+  ]);
+  const h = 176;
+  const y = S - M - h;
+  const pad = m.photo ? 166 : 48;
+  const name = fit(ctx, m.values.name, { ...LINK, max: 44, min: 28, width: S - M * 2 - pad - 56 });
+  const role = fit(ctx, m.values.subtitle, { ...BODY, max: 33, min: 25, lines: 1, lh: 1.3, width: S - M * 2 - pad - 56 });
+  let photo = emptyPhoto(M, y, h, h);
+  if (name || role) sheet(ctx, T, M, y, pad + 56 + Math.max(name?.widths[0] || 0, role?.widths[0] || 0), h, h / 2);
+  if (m.photo) photo = drawPhoto(ctx, m, T, round, M + 16, y + 16, h - 32, h - 32);
+  let top = y + (h - (name?.height || 0) - (role?.height || 0)) / 2;
+  if (name) {
+    drawBlock(ctx, name, M + pad + 22, top, T.ink);
+    top += name.height;
+    if (name.truncated) over.add('name');
+  }
+  if (role) {
+    drawBlock(ctx, role, M + pad + 22, top, T.soft);
+    if (role.truncated) over.add('subtitle');
+  }
+  return photo;
+}
+
+// Long post: one page with everything on it.
+function longPost(ctx, m, T, over) {
+  sheet(ctx, T, 40, 84, S - 80, S - 124, 44, 0.97);
+  brandLine(ctx, m, T, over, { y: 124 });
+  const hasTitle = Boolean(cleanText(m.values.headline));
+  const end = column(ctx, m, over, { x: M + 6, width: S - M * 2 - 12, top: 226, bottom: 380 }, [['headline', { ...TITLE, max: 70, min: 42, lines: 2, prefer: 0.7 }, 0, T.title || T.ink]]);
+  const c = { x: M - 36, y: (hasTitle ? end : 226) - 22, w: S - M * 2 + 72 };
+  c.h = S - 44 - c.y;
+  const text = cleanText(m.values.body);
+  if (!text) return null;
+  const pad = 42;
+  const H = c.h - pad * 2;
+  const layout = (size) => {
+    setFont(ctx, 400, size);
+    const indent = size * 1.05;
+    const rows = [];
+    let y = 0;
+    text.split('\n').forEach((raw) => {
+      if (!raw) {
+        y += size * 0.55;
+        return;
+      }
+      const bullet = /^[-*•]\s+/.test(raw);
+      wrap(ctx, raw.replace(/^[-*•]\s+/, ''), c.w - pad * 2 - (bullet ? indent : 0)).forEach((str, i) => {
+        rows.push({ str, y, x: bullet ? indent : 0, dot: bullet && i === 0 });
+        y += size * 1.32;
+      });
+      if (bullet) y += size * 0.14;
+    });
+    return { rows, height: y };
+  };
+  let size = 58;
+  let block = layout(size);
+  while (block.height > H && size > 24) {
+    size -= 0.5;
+    block = layout(size);
+  }
+  let { rows } = block;
+  if (block.height > H) {
+    rows = rows.filter((r) => r.y + size * 1.32 <= H);
+    const last = rows[rows.length - 1];
+    last.str = ellipsize(ctx, last.str, c.w - pad * 2 - last.x);
+    over.add('body');
+  }
+  const top = c.y + pad + Math.max(0, (H - block.height) / 2);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  rows.forEach((r) => {
+    const base = top + r.y + size * 1.01;
+    ctx.fillStyle = T.ink;
+    ctx.fillText(r.str, c.x + pad + r.x, base);
+    if (!r.dot) return;
+    circle(ctx, c.x + pad + size * 0.34, base - size * 0.33, size * 0.13);
+    paint(ctx, T.hi);
+  });
+  return null;
+}
+
+// Article: a cover that the title draws for itself (or a photo), with the story on a card in front.
+function article(ctx, m, T, over) {
+  const H = 600;
+  const photo = drawPhoto(ctx, m, T, rect, 0, 0, S, H, { figure: false, fill: lin(ctx, 0, 0, S, H, [wash(T), T.blobs[1], T.blobs[2]]) });
+  if (!m.photo) {
+    const rnd = seeded(cleanText(m.values.headline));
+    ctx.save();
+    rect(ctx, 0, 0, S, H);
+    ctx.clip();
+    const colors = accents(T);
+    const first = Math.floor(rnd() * colors.length);
+    for (let i = 0; i < 5; i += 1) {
+      const r = 130 + rnd() * 130;
+      const x = 90 + i * 225 + (rnd() - 0.5) * 120;
+      const y = 60 + rnd() * 330;
+      const color = colors[(first + i) % colors.length];
+      circle(ctx, x, y, r);
+      ctx.globalAlpha = 0.82;
+      paint(ctx, lin(ctx, x - r, y - r, x + r, y + r, [shade(color, 0.62), shade(color, 0.08)]));
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+  const y = 436;
+  sheet(ctx, T, 40, y, S - 80, S - 40 - y, 44, 0.98);
+  column(ctx, m, over, { x: M + 20, width: S - M * 2 - 40, top: y + 40, bottom: 900, at: 'center' }, [
+    ['leadin', { ...LEAD, max: 38 }, 0, T.soft],
+    ['headline', { ...TITLE, max: 86, lines: 3 }, 2, T.ink],
+    ['body', { ...BODY, max: 36, lines: 3 }, 14, T.ink],
+    ['cta', { ...LINK, max: 34, chip: wash(T) }, 18, T.hi],
+  ]);
+  brandLine(ctx, m, T, over, { y: 944 });
+  return photo;
+}
+
+// Adventure: a mountain morning with one big number; a photo fills the post with the text on a card.
+function adventure(ctx, m, T, over) {
+  const sky = lin(ctx, 0, 0, 0, 900, [T.blobs[0], shade(T.blobs[0], 0.5), '#FFF6E2', '#FFE7BF']);
+  const photo = drawPhoto(ctx, m, T, rect, 0, 0, S, S, { fill: sky, figure: false });
+  if (m.photo) {
+    const y = 612;
+    sheet(ctx, T, 36, y, S - 72, S - 36 - y, 44);
+    column(ctx, m, over, { x: M + 12, width: S - M * 2 - 24, top: y + 24, bottom: 896, at: 'center' }, [
+      ['stat', { ...TITLE, max: 136, lines: 1, lh: 1.02 }, 0, T.title || T.ink],
+      ['headline', { ...LINK, max: 48, min: 32 }, 0, T.hi],
+      ['body', { ...BODY, max: 34, lines: 2 }, 6, T.ink],
+    ]);
+    brandLine(ctx, m, T, over, { y: 942 });
+    return photo;
+  }
+  const [light, deep] = T.fill;
+  const glow = ctx.createRadialGradient(812, 520, 0, 812, 520, 420);
+  glow.addColorStop(0, 'rgba(255,226,150,0.95)');
+  glow.addColorStop(1, 'rgba(255,226,150,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(380, 90, 700, 860);
+  circle(ctx, 812, 520, 104);
+  paint(ctx, lin(ctx, 0, 416, 0, 624, ['#FFFFFF', '#FFE9A8']));
+  // A ridge is a run of peaks; each has a lit side and a shaded side.
+  const range = (peaks, base, lit, dim) => peaks.forEach(([x, y, w]) => {
+    const foot = [x + w * 0.12, y + (base - y) * 0.45, x - w * 0.06, y + (base - y) * 0.7];
+    ctx.beginPath();
+    [[x, y], [x - w, base], [x + w, base]].forEach(([px, py]) => ctx.lineTo(px, py));
+    ctx.closePath();
+    paint(ctx, lin(ctx, 0, y, 0, base, lit));
+    ctx.beginPath();
+    [[x, y], [foot[0], foot[1]], [foot[2], foot[3]], [x + w * 0.1, base], [x + w, base]].forEach(([px, py]) => ctx.lineTo(px, py));
+    ctx.closePath();
+    paint(ctx, lin(ctx, 0, y, 0, base, dim));
+  });
+  const S1 = S + 40;
+  range([[150, 640, 330], [960, 620, 360], [640, 690, 300]], 980, [shade(light, 0.72), shade(light, 0.86)], [shade(light, 0.6), shade(light, 0.8)]);
+  range([[430, 470, 480]], S1, [shade(light, 0.42), shade(light, 0.72)], [shade(light, 0.16), shade(light, 0.58)]);
+  // Snow on the main peak, following its slopes.
+  const snow = (pts, colors) => {
+    ctx.beginPath();
+    pts.forEach(([x, y]) => ctx.lineTo(x, y));
+    ctx.closePath();
+    paint(ctx, lin(ctx, 0, 470, 0, 690, colors));
+  };
+  snow([[430, 470], [262, 670], [318, 642], [352, 694], [398, 634], [440, 690], [452, 590]], ['#FFFFFF', '#FFFFFF']);
+  snow([[430, 470], [452, 590], [440, 690], [486, 640], [522, 690], [556, 636], [598, 670]], [shade(light, 0.86), shade(light, 0.74)]);
+  range([[60, 810, 420], [860, 760, 470]], S1, [shade(light, 0.24), shade(light, 0.52)], [shade(deep, 0.12), shade(light, 0.38)]);
+  brandLine(ctx, m, T, over);
+  column(ctx, m, over, { x: M, width: S - M * 2, top: TOP - 10, bottom: 440 }, [
+    ['stat', { ...TITLE, max: 204, lines: 1, lh: 1 }, 0, T.title || T.ink],
+    ['headline', { ...LINK, max: 56, min: 34 }, 2, T.ink],
+  ]);
+  const text = fit(ctx, m.values.body, { ...BODY, lines: 3, width: S - M * 2 - 96, balance: true });
+  if (text) {
+    const h = text.height + 56;
+    sheet(ctx, T, M, S - M - h, Math.max(...text.widths) + 96, h, 36);
+    drawBlock(ctx, text, M + 48, S - M - h + 28, T.ink);
+    if (text.truncated) over.add('body');
+  }
+  return photo;
+}
+
+// Announcement: poster type, with the illustration on a disc.
+function announcement(ctx, m, T, over) {
+  if (m.art) rings(ctx, 786, 776, 224);
+  brandLine(ctx, m, T, over);
+  column(ctx, m, over, { x: M, width: S - M * 2, top: TOP + 6, bottom: 500 }, [
+    ['headline', { ...TITLE, max: 138, lines: 2 }, 0, T.ink],
+    ['highlight', { ...TITLE, max: 138, lines: 2 }, 0, T.title || T.hi],
+  ]);
+  if (m.art) {
+    disc(ctx, T, 786, 776, 224);
+    drawArt(ctx, m.art, 786, 776, 330);
+  }
+  column(ctx, m, over, { x: M, width: 440, top: 540, bottom: BOTTOM, at: 'bottom' }, [
+    ['body', { ...BODY, max: 42, lines: 8 }, 0, T.ink],
+    ['cta', { ...LINK, lines: 2, chip: '#FFFFFF' }, 26, T.hi],
+  ]);
+  return null;
+}
+
+// Congratulations: the person and the praise, side by side.
+function congratulations(ctx, m, T, over) {
+  const [cx, cy, r] = [310, 660, 246];
+  rings(ctx, cx, cy, r);
+  brandLine(ctx, m, T, over);
+  column(ctx, m, over, { x: M, width: S - M * 2, top: TOP - 10, bottom: 336, at: 'center' }, [['headline', { ...TITLE, max: 150, lines: 1 }, 0, T.title || T.hi]]);
+  const photo = persona(ctx, m, T, cx, cy, r);
+  if (m.art) {
+    sheet(ctx, T, cx + 66, cy + 96, 176, 176, 88, 1);
+    drawArt(ctx, m.art, cx + 154, cy + 184, 126);
+  }
+  const c = { x: 590, y: 392, w: S - M - 590, h: BOTTOM - 392 };
+  sheet(ctx, T, c.x, c.y, c.w, c.h);
+  column(ctx, m, over, { x: c.x + 40, width: c.w - 80, top: c.y + 40, bottom: c.y + c.h - 40, at: 'center' }, [
+    ['name', { ...TITLE, max: 80, min: 38, lines: 3 }, 0, T.ink],
+    ['subtitle', { ...LINK, max: 31, min: 24, lines: 2, chip: wash(T) }, 18, T.hi],
+    ['message', { ...BODY, max: 37, min: 26, lines: 7 }, 22, T.ink],
+  ]);
+  return photo;
+}
+
+// Thank you: a letter coming out of its envelope.
+function thankYou(ctx, m, T, over) {
+  brandLine(ctx, m, T, over);
+  const [light, deep] = T.fill;
+  const e = { x: 56, y: 700, w: S - 112, h: 330, r: 44 };
+  const back = new Path2D();
+  back.roundRect(e.x, e.y, e.w, e.h, e.r);
+  lift(ctx, T, back, 60, 26, 0.3);
+  ctx.fillStyle = lin(ctx, 0, e.y, 0, e.y + e.h, [shade(deep, -0.05), deep]);
+  ctx.fill(back);
+  const c = { x: 108, y: TOP, w: S - 216, h: 760 };
+  sheet(ctx, T, c.x, c.y, c.w, c.h, 36, 1);
+  const r = 122;
+  const cx = c.x + c.w - r - 40;
+  const cy = c.y + r + 40;
+  let photo = emptyPhoto(cx - r, cy - r, r * 2, r * 2);
+  if (m.photo) {
+    photo = persona(ctx, m, T, cx, cy, r);
+    drawArt(ctx, m.art, cx - r * 0.76, cy + r * 0.74, 104);
+  } else drawArt(ctx, m.art, cx, cy, 252);
+  const x = c.x + 52;
+  column(ctx, m, over, { x, width: cx - r - x - 30, top: c.y + 40, bottom: c.y + 300, at: 'center' }, [['headline', { ...TITLE, max: 128, lines: 2, lh: 1.02 }, 0, T.title || T.hi]]);
+  column(ctx, m, over, { x, width: c.w - 104, top: c.y + 316, bottom: 752 }, [
+    ['name', { ...TITLE, max: 54, min: 36, lines: 1, lh: 1.15 }, 0, T.ink],
+    ['message', { ...BODY, max: 40, min: 27, lines: 5 }, 10, T.ink],
+  ]);
+  // The pocket: two side folds, then the bottom fold over them.
+  ctx.save();
+  ctx.clip(back);
+  const flap = (pts, colors) => {
+    ctx.save();
+    ctx.beginPath();
+    pts.forEach(([px, py]) => ctx.lineTo(px, py));
+    ctx.closePath();
+    shadow(ctx, alpha(T.d, 0.3), 26, -4);
+    paint(ctx, lin(ctx, 0, e.y, 0, e.y + e.h, colors));
+    ctx.restore();
+  };
+  const [l, t, q, b] = [e.x, e.y + 40, e.x + e.w, e.y + e.h];
+  flap([[l, t], [S / 2 + 20, t + 214], [l, b + 60]], [shade(light, 0.2), light]);
+  flap([[q, t], [S / 2 - 20, t + 214], [q, b + 60]], [shade(light, 0.2), light]);
+  flap([[l - 20, b + 30], [S / 2 - 34, t + 176], [S / 2 + 34, t + 176], [q + 20, b + 30]], [shade(light, 0.36), shade(light, 0.06)]);
+  ctx.restore();
+  return photo;
+}
+
+// Birthday: the photo among glossy balloons and confetti.
+function birthday(ctx, m, T, over) {
+  const colors = accents(T);
+  const rnd = seeded('confetti');
+  for (let i = 0; i < 74; i += 1) {
+    const x = rnd() * S;
+    const y = 150 + rnd() * 600;
+    const w = 9 + rnd() * 13;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rnd() * TAU);
+    if (i % 3) tile(ctx, -w / 2, -w / 4, w, w / 2, 3);
+    else circle(ctx, 0, 0, w * 0.36);
+    paint(ctx, shade(colors[i % colors.length], 0.12));
+    ctx.restore();
+  }
+  const balloon = (x, y, r, color) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y + r * 1.24);
+    const tail = r * 0.9;
+    ctx.bezierCurveTo(x + 18, y + r * 1.24 + tail * 0.35, x - 18, y + r * 1.24 + tail * 0.65, x + 4, y + r * 1.24 + tail);
+    ctx.strokeStyle = alpha(T.soft, 0.55);
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.save();
+    shadow(ctx, alpha(T.d, 0.26), 40, 18);
+    ctx.beginPath();
+    ctx.moveTo(x, y - r * 1.08);
+    ctx.bezierCurveTo(x + r * 1.18, y - r * 1.08, x + r * 1.1, y + r * 0.5, x + 10, y + r * 1.14);
+    ctx.lineTo(x + 20, y + r * 1.26);
+    ctx.lineTo(x - 20, y + r * 1.26);
+    ctx.lineTo(x - 10, y + r * 1.14);
+    ctx.bezierCurveTo(x - r * 1.1, y + r * 0.5, x - r * 1.18, y - r * 1.08, x, y - r * 1.08);
+    ctx.closePath();
+    const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.45, r * 0.05, x, y, r * 1.35);
+    g.addColorStop(0, shade(color, 0.7));
+    g.addColorStop(0.4, color);
+    g.addColorStop(1, shade(color, -0.2));
+    paint(ctx, g);
+    ctx.restore();
+  };
+  const [c1, c2, c3, c4] = colors;
+  balloon(152, 330, 112, c3);
+  balloon(934, 322, 118, c1);
+  balloon(238, 548, 92, c2);
+  balloon(856, 556, 88, c4);
+  brandLine(ctx, m, T, over);
+  const photo = persona(ctx, m, T, S / 2, 446, 262);
+  column(ctx, m, over, { x: S / 2, width: S - M * 2, top: 742, bottom: BOTTOM + 8, at: 'center', align: 'center' }, [
+    ['headline', { ...TITLE, max: 118, lines: 1 }, 0, T.title || T.ink],
+    ['name', { ...TITLE, max: 60, min: 38, lines: 1, lh: 1.15 }, 0, T.ink],
+    ['message', { ...BODY, lines: 2, lh: 1.3, balance: true }, 6, T.soft],
+  ]);
+  return photo;
+}
+
+// Festival greetings: a mandala of petals opening around the festival's illustration.
+function festival(ctx, m, T, over) {
+  const cx = S / 2;
+  const cy = 428;
+  const colors = accents(T);
+  const petals = (n, inner, outer, wide, from, pick) => {
+    for (let i = 0; i < n; i += 1) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(from + (TAU * i) / n);
+      ctx.beginPath();
+      ctx.moveTo(0, -inner);
+      ctx.bezierCurveTo(wide, -inner - (outer - inner) * 0.25, wide, -outer + (outer - inner) * 0.32, 0, -outer);
+      ctx.bezierCurveTo(-wide, -outer + (outer - inner) * 0.32, -wide, -inner - (outer - inner) * 0.25, 0, -inner);
+      ctx.closePath();
+      shadow(ctx, alpha(T.d, 0.18), 16, 4);
+      paint(ctx, lin(ctx, 0, -outer, 0, -inner, pick(i)));
+      ctx.restore();
+    }
+  };
+  const tone = (i, n) => colors[Math.floor((i * colors.length) / n) % colors.length];
+  petals(24, 120, 330, 46, TAU / 48, (i) => [shade(tone(i, 24), 0.78), shade(tone(i, 24), 0.58)]);
+  petals(24, 110, 290, 40, 0, (i) => [shade(tone(i, 24), 0.4), shade(tone(i, 24), 0.05)]);
+  for (let i = 0; i < 24; i += 1) {
+    const q = (TAU * i) / 24;
+    circle(ctx, cx + Math.sin(q) * 312, cy - Math.cos(q) * 312, 6);
+    paint(ctx, tone(i, 24));
+  }
+  brandLine(ctx, m, T, over);
+  const r = 214;
+  let photo = emptyPhoto(cx - r, cy - r, r * 2, r * 2);
+  if (m.photo) photo = persona(ctx, m, T, cx, cy, r);
+  else {
+    const shape = new Path2D();
+    shape.arc(cx, cy, r, 0, TAU);
+    lift(ctx, T, shape, 40, 14, 0.3);
+    ctx.fillStyle = lin(ctx, 0, cy - r, 0, cy + r, ['#FFFFFF', shade(T.blobs[0], 0.72)]);
+    ctx.fill(shape);
+    circle(ctx, cx, cy, r - 14);
+    ctx.strokeStyle = alpha(T.fill[0], 0.28);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    drawArt(ctx, m.art, cx, cy, 300);
+  }
+  column(ctx, m, over, { x: cx, width: S - M * 2, top: 770, bottom: BOTTOM + 14, at: 'center', align: 'center' }, [
+    ['leadin', { ...LEAD, max: 38 }, 0, T.soft],
+    ['headline', { ...TITLE, max: 118, min: 42, lines: 2, prefer: 0.6 }, -4, T.title || T.ink],
+    ['body', { ...BODY, max: 34, min: 26, lines: 3, lh: 1.3, balance: true }, 6, T.ink],
+  ]);
+  return photo;
+}
+
+const LAYOUTS = { launch, talk, milestone, tips, thought, longPost, article, adventure, announcement, congratulations, thankYou, birthday, festival };
+
+/**
+ * Draws one post.
+ * model: { template, values, theme, art: Image | null, photo: { image, tx } | null, brand: { name, tagline, showLogo }, logo: Image | null }
+ * Returns { photo: { box, maxX, maxY, empty } | null in post units, overflow: field ids that were shortened }.
+ */
+export function renderPost(ctx, scale, model) {
+  unit = scale;
+  const overflow = new Set();
+  const { template, theme } = model;
+  ctx.save();
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  backdrop(ctx, theme);
+  const photo = LAYOUTS[template.layout](ctx, model, theme, overflow);
+  ctx.restore();
+  return { photo, overflow };
+}

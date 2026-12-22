@@ -1,1 +1,54 @@
-# draft.bipul.in
+# Post Studio
+
+Post Studio creates square social media posts in the personal brand of [Bipul Raman](https://bipul.in), styled after Microsoft's Fluent design: Segoe type, soft colour, white cards and gradient icons. Pick a post type, type the details, add a photo if you like, and download the image for LinkedIn, Instagram, X or WhatsApp.
+
+## What it does
+
+- **Thirteen post types, each with its own design:** Project launch, Talk or event, Milestone, Tips, Thought, Long post, Article, Adventure, Announcement, Congratulations, Thank you, Birthday and Festival greetings.
+- **Long post:** for several paragraphs of text, with bullet points. The text shrinks to fit: roughly 800 characters with bullets, or 1,200 in plain paragraphs.
+- **Festival templates:** 44 ready-made greetings for Indian festivals and national days. Picking one fills in the greeting, illustration and colours.
+- **Photo:** Talk, Milestone and Thought posts start with Bipul's portrait. Project launch takes a screenshot, Article a cover image and Adventure a full-size photo. Drag the photo in the preview to move it; pinch, scroll or use the slider to zoom.
+- **Style:** three multi-colour themes, ten single-colour ones, all on light backgrounds, and 66 illustrations in natural colours. Article posts draw their own artwork from the title, so every article gets its own cover.
+- **Brand:** the logo (Bipul's by default, an uploaded file, or none), the name, and the website and handle.
+- **Export:** PNG at 1080 × 1080 or 2160 × 2160 px. Phones and tablets can also share straight to an app.
+- **Private:** photos are read in the browser and never uploaded. Text and settings are remembered in the browser; photos are not.
+
+## Run locally
+
+The app is plain HTML, CSS and JavaScript with no build step. Serve the folder over HTTP, because browsers block image export when `index.html` is opened as a file:
+
+```sh
+python -m http.server 8000
+```
+
+Then open <http://localhost:8000>.
+
+## Deploy
+
+Serve the repository root from the `main` branch with GitHub Pages. The `CNAME` file sets the domain to `draft.bipul.in`, which also needs a DNS record pointing to `bipulraman.github.io`.
+
+## Project files
+
+| Path | Purpose |
+| --- | --- |
+| `index.html`, `css/app.css` | The editor |
+| `js/templates.js` | Post types, sample text, festival templates and colour themes |
+| `js/art.js` | The illustrations (SVG) and their colours |
+| `js/renderer.js` | Draws each post type on a canvas; used for the preview, thumbnails and exports |
+| `js/photo.js` | Reads and prepares a chosen photo |
+| `js/main.js` | Editor state, interactions and export |
+| `assets/` | Logo, app icon, portrait and the Selawik font |
+
+To change the default portrait, replace `assets/bipul.webp`.
+
+## Logo
+
+`assets/logo.svg` is a purple "B" folded from a bar and two round bands.
+
+## Fonts
+
+Posts use Segoe UI where the device has it (Windows) and fall back to the bundled Selawik, Microsoft's open-source substitute, everywhere else. Hindi text uses the device's Devanagari font.
+
+## Credits
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
