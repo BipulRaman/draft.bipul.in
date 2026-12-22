@@ -11,9 +11,9 @@ const MONO_STACK = `"Cascadia Mono", ${FONT_STACK}`;
 const TAU = Math.PI * 2;
 const S = POST_SIZE;
 const M = 64;
-const LOGO = 54;
-const HEAD_Y = 64;
-const UNDER_HEAD = HEAD_Y + LOGO + 32;
+const LOGO = 80;
+const HEAD_Y = 51;
+const UNDER_HEAD = HEAD_Y + LOGO + 19;
 const TEXT_TOP = UNDER_HEAD + 20; // where capitals start when a post opens with text instead of a card
 const BOTTOM = 1016;
 
@@ -460,8 +460,11 @@ function heading(ctx, m, T, over) {
   const line = (text, weight, max, width) => fit(ctx, text, { weight, max, min: 21, lines: 1, lh: 1.2, width, track: weight === 600 ? -0.01 : 0 });
   const name = line(m.brand.name, 600, 50, (right - x) * 0.5);
   const tag = line(m.brand.tagline, 'mono 400', 35, right - x - (name ? name.widths[0] + 28 : 0));
-  if (name) drawBlock(ctx, name, x, cy - name.height / 2, T.ink);
-  if (tag) drawBlock(ctx, tag, right, cy - tag.height / 2, T.soft, 'right');
+  // Both texts stand on one baseline, set by the name so its capitals stay centred on the logo.
+  const base = cy + (name || tag)?.size * 0.35;
+  const onBase = (block) => base - block.lineH / 2 - block.size * 0.35;
+  if (name) drawBlock(ctx, name, x, onBase(name), T.ink);
+  if (tag) drawBlock(ctx, tag, right, onBase(tag), T.soft, 'right');
   if (name?.truncated) over.add('brandName');
   if (tag?.truncated) over.add('brandTagline');
 }

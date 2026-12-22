@@ -43,7 +43,7 @@ To change the default portrait, replace `assets/bipul.webp`.
 
 ## Logo
 
-`assets/logo.svg` is a purple "B" folded from a bar and two round bands.
+`assets/logo.svg` is a golden seal: a gold "B", folded from a bar and two round bands, on purple inside a scalloped gold edge.
 
 ## Fonts
 
