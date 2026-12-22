@@ -206,7 +206,7 @@ async function loadLogo() {
 }
 
 const fontsReady = (document.fonts
-  ? Promise.all([400, 600].map((w) => document.fonts.load(`${w} 32px Selawik`)))
+  ? Promise.all(['400 32px Selawik', '600 32px Selawik', '400 32px "Cascadia Mono"', '600 32px "Cascadia Mono"', 'italic 400 32px Lora'].map((font) => document.fonts.load(font)))
   : Promise.resolve()
 ).catch(() => {});
 
@@ -849,10 +849,11 @@ function buildThemes() {
       changed();
     });
     const [p, q, r] = theme.blobs;
+    const dots = theme.multi || theme.dot;
     const chip = el('span', {
       class: 'swatch__chip',
       style: `background: radial-gradient(circle at 80% 15%, ${p}, transparent 65%), radial-gradient(circle at 85% 90%, ${q}, transparent 60%), radial-gradient(circle at 10% 90%, ${r}, transparent 60%), ${theme.base}`,
-    }, [el('span', { class: 'swatch__dot', style: `background: ${theme.multi ? `conic-gradient(${[...theme.multi, theme.multi[0]].join(', ')})` : `linear-gradient(135deg, ${theme.fill.join(', ')})`}` })]);
+    }, [el('span', { class: 'swatch__dot', style: `background: ${dots ? `conic-gradient(${[...dots, dots[0]].join(', ')})` : `linear-gradient(135deg, ${theme.fill.join(', ')})`}` })]);
     ui.themeList.append(el('label', { class: 'swatch' }, [input, chip, el('span', { class: 'swatch__name', text: theme.name })]));
   }
 }

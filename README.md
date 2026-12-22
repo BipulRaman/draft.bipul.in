@@ -5,10 +5,10 @@ Post Studio creates square social media posts in the personal brand of [Bipul Ra
 ## What it does
 
 - **Thirteen post types, each with its own design:** Project launch, Talk or event, Milestone, Tips, Thought, Long post, Article, Adventure, Announcement, Congratulations, Thank you, Birthday and Festival greetings.
-- **Long post:** for several paragraphs of text, with bullet points. The text shrinks to fit: roughly 1,000 characters with bullets, or 1,500 in plain paragraphs.
+- **Long post:** for several paragraphs of text, with bullet points. The text shrinks to fit: roughly 1,000 characters.
 - **Festival templates:** 44 ready-made greetings for Indian festivals and national days. Picking one fills in the greeting, illustration and colours.
 - **Photo:** Talk, Milestone and Thought posts start with Bipul's portrait. Project launch takes a screenshot, Article a cover image and Adventure a large photo. Drag the photo in the preview to move it; pinch, scroll or use the slider to zoom.
-- **Style:** three multi-colour themes, ten single-colour ones, all on light backgrounds, and 66 illustrations in natural colours. Article posts draw their own artwork from the title, so every article gets its own cover.
+- **Style:** four multi-colour themes, nine single-colour ones, all on light backgrounds, and 66 illustrations in natural colours. Article posts draw their own artwork from the title, so every article gets its own cover.
 - **Brand:** the logo (Bipul's by default, an uploaded file, or none), the name, and the website and handle.
 - **Export:** PNG at 1080 × 1080 or 2160 × 2160 px. Phones and tablets can also share straight to an app.
 - **Private:** photos are read in the browser and never uploaded. Text and settings are remembered in the browser; photos are not.
@@ -37,7 +37,7 @@ Serve the repository root from the `main` branch with GitHub Pages. The `CNAME` 
 | `js/renderer.js` | Draws each post type on a canvas; used for the preview, thumbnails and exports |
 | `js/photo.js` | Reads and prepares a chosen photo |
 | `js/main.js` | Editor state, interactions and export |
-| `assets/` | Logo, app icon, portrait and the Selawik font |
+| `assets/` | Logo, app icon, portrait and the Selawik, Cascadia Mono and Lora fonts |
 
 To change the default portrait, replace `assets/bipul.webp`.
 
@@ -47,7 +47,7 @@ To change the default portrait, replace `assets/bipul.webp`.
 
 ## Fonts
 
-Posts use Segoe UI where the device has it (Windows) and fall back to the bundled Selawik, Microsoft's open-source substitute, everywhere else. Hindi text uses the device's Devanagari font.
+Posts use Segoe UI where the device has it (Windows) and fall back to the bundled Selawik, Microsoft's open-source substitute, everywhere else. Body text, links and the web address use the bundled Cascadia Mono; quotes use the bundled Lora italic; headlines and names stay in Segoe. Hindi text uses the device's Devanagari font.
 
 ## Credits
 

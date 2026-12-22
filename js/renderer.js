@@ -5,6 +5,8 @@
 export const POST_SIZE = 1080;
 export const ZOOM_RANGE = { min: 1, max: 4 };
 const FONT_STACK = '"Segoe UI Variable Display", "Segoe UI", Selawik, "Nirmala UI", "Noto Sans Devanagari", system-ui, sans-serif';
+const QUOTE_STACK = `Lora, ${FONT_STACK}`;
+const MONO_STACK = `"Cascadia Mono", ${FONT_STACK}`;
 
 const TAU = Math.PI * 2;
 const S = POST_SIZE;
@@ -12,7 +14,7 @@ const M = 64;
 const LOGO = 54;
 const HEAD_Y = 64;
 const UNDER_HEAD = HEAD_Y + LOGO + 32;
-const TOP = 176;
+const TEXT_TOP = UNDER_HEAD + 20; // where capitals start when a post opens with text instead of a card
 const BOTTOM = 1016;
 
 const hasLetterSpacing = typeof CanvasRenderingContext2D !== 'undefined' && 'letterSpacing' in CanvasRenderingContext2D.prototype;
@@ -250,9 +252,14 @@ const round = (ctx, x, y, w) => circle(ctx, x + w / 2, y + w / 2, w / 2);
 
 // ---------------------------------------------------------------- text
 
-// weight can carry a style, as in 'italic 400'. Segoe UI has a true italic; the variable version only slants.
+// weight can carry a style: 'italic 400' for quotes, 'mono 400' for body text, links and addresses.
+// Mono letters look larger, so they are drawn smaller.
 function setFont(ctx, weight, size, tracking = 0) {
-  ctx.font = `${weight} ${size}px ${String(weight).startsWith('italic') ? `"Segoe UI", ${FONT_STACK}` : FONT_STACK}`;
+  const [style, w] = String(weight).split(' ');
+  if (style === 'mono') {
+    ctx.font = `${w} ${size * 0.93}px ${MONO_STACK}`;
+    tracking = -0.02;
+  } else ctx.font = `${weight} ${size}px ${style === 'italic' ? QUOTE_STACK : FONT_STACK}`;
   if (hasLetterSpacing) ctx.letterSpacing = `${(tracking * size).toFixed(2)}px`;
 }
 
@@ -371,38 +378,58 @@ function drawBlock(ctx, block, x, top, color, align = 'left') {
   ctx.fillStyle = Array.isArray(color) ? lin(ctx, start, 0, start + wide, 0, color) : color;
   block.lines.forEach((line, i) => {
     const w = block.widths[i];
-    const left = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+    // Large letters carry blank space on their sides, so they are lined up by their ink instead.
+    const ink = ctx.measureText(line);
+    const nudge = align === 'right' ? w - ink.actualBoundingBoxRight : align === 'left' && !String(block.weight).startsWith('mono') ? ink.actualBoundingBoxLeft : 0;
+    const left = (align === 'center' ? x - w / 2 : align === 'right' ? x - w : x) + nudge;
     ctx.fillText(line, left, top + i * block.lineH + block.lineH / 2 + block.size * 0.35);
   });
   if (hasLetterSpacing) ctx.letterSpacing = '0px';
 }
 
-const TITLE = { weight: 600, min: 46, lh: 1.08, track: -0.022, balance: true };
-const BODY = { weight: 400, max: 38, min: 28, lines: 4, lh: 1.36 };
-const LEAD = { weight: 400, max: 42, min: 30, lines: 1, lh: 1.25 };
-const LINK = { weight: 600, max: 38, min: 26, lines: 1, lh: 1.25 };
+const TITLE = { weight: 600, min: 46, lh: 1.1, track: -0.022, balance: true };
+// Reading text has one size on every post. soft: when space runs short, the headline shrinks first.
+const BODY = { weight: 'mono 400', max: 36, min: 25, lines: 4, lh: 1.36, soft: true };
+const LEAD = { weight: 400, max: 38, min: 26, lines: 1, lh: 1.25, soft: true };
+const LINK = { weight: 600, max: 34, min: 24, lines: 1, lh: 1.25, soft: true };
+const URL_LINE = { ...LINK, weight: 'mono 600' };
 
-// A column of text fields. The whole column scales down together until it fits between top and bottom.
+// Space between fields, from the lowest letters above to the capitals below, so a gap looks the same
+// whatever the type sizes. FLOW continues the same sentence at its normal line spacing.
+const GAP = { lead: 24, name: 28, text: 32, chip: 30 };
+const FLOW = null;
+const capTop = (it) => (it.chip ? 0 : it.b.lineH / 2 - it.b.size * 0.36);
+const underLetters = (it) => (it.chip ? 0 : it.b.lineH / 2 - it.b.size * 0.56);
+
+// A column of text fields, placed by its letters rather than its line boxes: top is where the first
+// capitals start, bottom is where the last letters end. The whole column scales down together until it fits between top and bottom.
 // items: [field id, type spec, gap above, colour]
 function column(ctx, m, over, box, items) {
   const { x, width, top, bottom, at = 'top', align = 'left' } = box;
   const H = bottom - top;
   let blocks;
   let height;
+  let lead;
   const build = (k, cut = 0) => {
     blocks = items
-      .map(([id, spec, gap, color]) => ({ id, gap: gap * k, color, b: fit(ctx, m.values[id], { width: width - (spec.chip ? 52 : 0), ...spec, lines: Math.max(1, spec.lines - cut) }, k), chip: spec.chip }))
+      .map(([id, spec, gap, color]) => ({ id, gap, color, b: fit(ctx, m.values[id], { width: width - (spec.chip ? 52 : 0), ...spec, lines: Math.max(1, spec.lines - cut) }, spec.soft ? Math.min(1, k + 0.3) : k), chip: spec.chip }))
       .filter((it) => it.b);
-    blocks.forEach((it) => { it.h = it.b.height + (it.chip ? 24 : 0); });
-    height = blocks.reduce((sum, it, i) => sum + it.h + (i ? it.gap : 0), 0);
+    blocks.forEach((it, i) => {
+      it.h = it.b.height + (it.chip ? 24 : 0);
+      it.gap = !i || it.gap === FLOW ? 0 : it.gap * Math.max(k, 0.65) - underLetters(blocks[i - 1]) - capTop(it);
+    });
+    lead = blocks.length ? capTop(blocks[0]) : 0;
+    height = blocks.reduce((sum, it) => sum + it.h + it.gap, 0) - lead - (blocks.length ? underLetters(blocks[blocks.length - 1]) : 0);
   };
   build(1);
   for (let k = 0.95; height > H && k > 0.3; k -= 0.05) build(k);
   for (let cut = 1; height > H && cut < 4; cut += 1) build(0.3, cut);
   let y = at === 'bottom' ? bottom - height : at === 'center' ? top + (H - height) / 2 : top;
   y = Math.max(top, y);
-  blocks.forEach((it, i) => {
-    if (i) y += it.gap;
+  const end = y + height;
+  y -= lead;
+  blocks.forEach((it) => {
+    y += it.gap;
     if (it.chip) {
       const w = Math.max(...it.b.widths) + 52;
       rect(ctx, align === 'center' ? x - w / 2 : x, y, w, it.h, Math.min(it.h / 2, 32));
@@ -412,7 +439,7 @@ function column(ctx, m, over, box, items) {
     if (it.b.truncated) over.add(it.id);
     y += it.h;
   });
-  return y;
+  return end;
 }
 
 // ---------------------------------------------------------------- heading
@@ -424,12 +451,15 @@ function heading(ctx, m, T, over) {
   const right = S - M;
   let x = M;
   if (m.brand.showLogo !== false) {
-    if (m.logo) drawLogo(ctx, m.logo, x + LOGO / 2, cy, LOGO);
-    x += LOGO + 16;
+    // The logo starts exactly on the margin, whatever its proportions.
+    const { w, h } = m.logo ? imageSize(m.logo) : { w: 1, h: 1 };
+    const wide = (LOGO * w) / Math.max(w, h);
+    if (m.logo) drawLogo(ctx, m.logo, x + wide / 2, cy, LOGO);
+    x += wide + 18;
   }
   const line = (text, weight, max, width) => fit(ctx, text, { weight, max, min: 21, lines: 1, lh: 1.2, width, track: weight === 600 ? -0.01 : 0 });
-  const name = line(m.brand.name, 600, 34, (right - x) * 0.5);
-  const tag = line(m.brand.tagline, 400, 27, right - x - (name ? name.widths[0] + 28 : 0));
+  const name = line(m.brand.name, 600, 50, (right - x) * 0.5);
+  const tag = line(m.brand.tagline, 'mono 400', 35, right - x - (name ? name.widths[0] + 28 : 0));
   if (name) drawBlock(ctx, name, x, cy - name.height / 2, T.ink);
   if (tag) drawBlock(ctx, tag, right, cy - tag.height / 2, T.soft, 'right');
   if (name?.truncated) over.add('brandName');
@@ -445,16 +475,16 @@ function launch(ctx, m, T, over) {
   heading(ctx, m, T, over);
   const icon = m.photo && m.art;
   if (icon) {
-    sheet(ctx, T, S - M - 156, TOP + 6, 156, 156, 38);
-    drawArt(ctx, m.art, S - M - 78, TOP + 84, 118);
+    sheet(ctx, T, S - M - 156, TEXT_TOP, 156, 156, 38);
+    drawArt(ctx, m.art, S - M - 78, TEXT_TOP + 78, 118);
   }
-  column(ctx, m, over, { x: M, width: S - M * 2 - (icon ? 190 : 0), top: TOP, bottom: 574, at: 'center' }, [
+  column(ctx, m, over, { x: M, width: S - M * 2 - (icon ? 190 : 0), top: TEXT_TOP, bottom: 566 }, [
     ['leadin', LEAD, 0, T.soft],
-    ['headline', { ...TITLE, max: 148, lines: 2 }, 0, T.title || T.ink],
-    ['body', { ...BODY, lines: 3 }, 12, T.ink],
-    ['cta', { ...LINK, chip: wash(T) }, 22, T.hi],
+    ['headline', { ...TITLE, max: 148, lines: 2 }, GAP.lead, T.title || T.ink],
+    ['body', { ...BODY, lines: 3 }, GAP.text, T.ink],
+    ['cta', { ...URL_LINE, chip: wash(T) }, GAP.chip, T.hi],
   ]);
-  const w = { x: 128, y: 624, w: 824, h: 560, bar: 62 };
+  const w = { x: M, y: 616, w: S - M * 2, h: 560, bar: 62 };
   sheet(ctx, T, w.x, w.y, w.w, w.h, 26, 1);
   ctx.save();
   tile(ctx, w.x, w.y, w.w, w.h, 26);
@@ -485,7 +515,7 @@ function launch(ctx, m, T, over) {
   ctx.stroke();
   tile(ctx, w.x + 24, cy - 13, 26, 26, 7);
   paint(ctx, lin(ctx, w.x + 24, cy - 13, w.x + 50, cy + 13, T.fill));
-  const title = fit(ctx, cleanText(m.values.headline).replace(/\n/g, ' '), { weight: 400, max: 25, min: 25, lines: 1, lh: 1.2, width: 500 });
+  const title = fit(ctx, cleanText(m.values.headline).replace(/\n/g, ' '), { weight: 'mono 400', max: 25, min: 25, lines: 1, lh: 1.2, width: 500 });
   if (title) drawBlock(ctx, title, w.x + 64, cy - title.height / 2, T.ink);
   return photo;
 }
@@ -513,12 +543,12 @@ function talk(ctx, m, T, over) {
     ctx.restore();
   };
   heading(ctx, m, T, over);
-  column(ctx, m, over, { x: M, width: W, top: 150, bottom: 452, at: 'center' }, [
+  column(ctx, m, over, { x: M, width: W, top: TEXT_TOP, bottom: 440 }, [
     ['leadin', LEAD, 0, T.soft],
-    ['headline', { ...TITLE, max: 116, min: 40, lines: 3 }, 4, T.title || T.ink],
+    ['headline', { ...TITLE, max: 116, min: 40, lines: 3 }, GAP.lead, T.title || T.ink],
   ]);
 
-  const link = fit(ctx, m.values.cta, { weight: 600, max: 40, min: 21, lines: 4, lh: 1.24, width: W - 160, prefer: 0.7, breakable: true });
+  const link = fit(ctx, m.values.cta, { weight: 'mono 600', max: 36, min: 21, lines: 4, lh: 1.24, width: W - 160, prefer: 0.7, breakable: true });
   let bottom = BOTTOM;
   if (link) {
     const h = Math.max(108, link.height + 44);
@@ -534,7 +564,7 @@ function talk(ctx, m, T, over) {
   const H = bottom - y;
   const ids = ['date', 'time', 'venue'].filter((id) => cleanText(m.values[id]));
   const picture = Boolean(m.photo || m.art);
-  const card = ids.length ? (picture ? 580 : W) : 0;
+  const card = ids.length ? (picture ? 628 : W) : 0;
   let photo = null;
   if (picture) {
     const p = { x: M + (card ? card + 24 : 0), w: W - (card ? card + 24 : 0) };
@@ -561,12 +591,15 @@ function talk(ctx, m, T, over) {
 
   sheet(ctx, T, M, y, card, H);
   const gap = 20;
-  const spec = { weight: 600, min: 24, lines: 3, lh: 1.2, width: card - 156, prefer: 0.82 };
-  let size = 39;
+  const spec = { weight: 'mono 600', min: 24, lines: 3, lh: 1.2, width: card - 156, prefer: 0.82 };
+  let size = 36;
   let rows;
   let total;
   do {
     rows = ids.map((id) => fit(ctx, m.values[id], { ...spec, max: size }));
+    // One size for all three, set by the longest.
+    const same = Math.min(...rows.map((b) => b.size));
+    rows = ids.map((id) => fit(ctx, m.values[id], { ...spec, max: same, prefer: 0 }));
     total = rows.reduce((sum, b) => sum + Math.max(64, b.height), 0) + gap * (rows.length - 1);
     size -= 1;
   } while (total > H - 56 && size >= 24);
@@ -591,14 +624,14 @@ function milestone(ctx, m, T, over) {
   lift(ctx, T, shape, 56, 22, 0.22);
   const photo = drawPhoto(ctx, m, T, (c, ...a) => tile(c, ...a, 44), p.x, p.y, p.w, p.h);
   if (m.art) {
-    disc(ctx, T, M + 92, UNDER_HEAD + 100, 92);
-    drawArt(ctx, m.art, M + 92, UNDER_HEAD + 100, 132);
+    disc(ctx, T, M + 92, UNDER_HEAD + 92, 92);
+    drawArt(ctx, m.art, M + 92, UNDER_HEAD + 92, 132);
   }
-  column(ctx, m, over, { x: M, width: 448, top: m.art ? 372 : UNDER_HEAD, bottom: BOTTOM, at: 'center' }, [
-    ['leadin', { ...LEAD, min: 26, lines: 2, prefer: 0.8 }, 0, T.soft],
-    ['headline', { ...TITLE, max: 104, min: 40, lines: 4 }, 4, T.title || T.ink],
-    ['subtitle', { ...LINK, max: 32, min: 24, lines: 2, chip: wash(T) }, 20, T.hi],
-    ['message', { ...BODY, max: 34, min: 25, lines: 7 }, 20, T.ink],
+  column(ctx, m, over, { x: M, width: 448, top: m.art ? 372 : UNDER_HEAD, bottom: BOTTOM, at: 'bottom' }, [
+    ['leadin', { ...LEAD, lines: 2, prefer: 0.8 }, 0, T.soft],
+    ['headline', { ...TITLE, max: 104, min: 40, lines: 4 }, GAP.lead, T.title || T.ink],
+    ['subtitle', { ...LINK, lines: 2, chip: wash(T) }, GAP.chip, T.hi],
+    ['message', { ...BODY, lines: 7 }, GAP.text, T.ink],
   ]);
   return photo;
 }
@@ -606,37 +639,38 @@ function milestone(ctx, m, T, over) {
 // Tips: one card, big coloured numbers and hairlines between the points.
 function tips(ctx, m, T, over) {
   heading(ctx, m, T, over);
-  drawArt(ctx, m.art, S - M - 118, 292, 244);
-  column(ctx, m, over, { x: M, width: m.art ? 660 : S - M * 2, top: TOP - 6, bottom: 408, at: 'center' }, [['headline', { ...TITLE, max: 92, lines: 3 }, 0, T.ink]]);
+  drawArt(ctx, m.art, S - M - 118, 286, 244);
+  column(ctx, m, over, { x: M, width: m.art ? 660 : S - M * 2, top: TEXT_TOP, bottom: 402, at: 'center' }, [['headline', { ...TITLE, max: 92, lines: 3 }, 0, T.ink]]);
   const all = cleanText(m.values.points).split('\n').filter(Boolean);
   const points = all.slice(0, 4);
   if (all.length > 4) over.add('points');
-  const cta = fit(ctx, m.values.cta, { ...LINK, max: 36, width: S - M * 2 - 104 });
+  const cta = fit(ctx, m.values.cta, { ...LINK, width: S - M * 2 - 96 });
   if (cta?.truncated) over.add('cta');
   if (!points.length && !cta) return null;
-  const c = { x: M, y: 452, w: S - M * 2, h: BOTTOM - 452 };
+  const c = { x: M, y: 444, w: S - M * 2, h: BOTTOM - 444 };
   sheet(ctx, T, c.x, c.y, c.w, c.h);
   const foot = cta ? cta.height + 40 : 0;
-  if (cta) drawBlock(ctx, cta, c.x + 52, c.y + c.h - 34 - cta.height, T.hi);
+  if (cta) drawBlock(ctx, cta, c.x + 48, c.y + c.h - 40 - cta.height, T.hi);
   if (!points.length) return null;
   const h = Math.min(150, (c.h - 36 - foot) / points.length);
-  const width = c.w - 104 - 84;
-  let size = 42;
+  const width = c.w - 96 - 84;
+  let size = 36;
   let rows;
   do {
-    rows = points.map((text) => fit(ctx, text, { weight: 400, max: size, min: Math.min(size, 26), lines: 2, lh: 1.2, width }));
+    rows = points.map((text) => fit(ctx, text, { weight: 'mono 400', max: size, min: Math.min(size, 26), lines: 2, lh: 1.3, width }));
     size -= 1;
-  } while (size >= 26 && rows.some((b) => b.height > h - 18));
+    // A slightly smaller size is better than one word alone on a second line.
+  } while (size >= 26 && rows.some((b) => b.height > h - 18 || (b.lines.length > 1 && size >= 33)));
   let y = c.y + 18 + (c.h - 36 - foot - h * points.length) / 2;
   rows.forEach((b, i) => {
     const n = fit(ctx, String(i + 1), { weight: 600, max: 66, min: 66, lines: 1, lh: 1, width: 80 });
-    drawBlock(ctx, n, c.x + 52, y + (h - n.height) / 2, accent(T, i)[0]);
-    drawBlock(ctx, b, c.x + 136, y + (h - b.height) / 2, T.ink);
+    drawBlock(ctx, n, c.x + 48, y + (h - n.height) / 2, accent(T, i)[0]);
+    drawBlock(ctx, b, c.x + 132, y + (h - b.height) / 2, T.ink);
     if (b.truncated) over.add('points');
     y += h;
     if (i < rows.length - 1) {
       ctx.fillStyle = alpha(T.d, 0.12);
-      ctx.fillRect(c.x + 136, y - 1, c.w - 188, 2);
+      ctx.fillRect(c.x + 132, y - 1, c.w - 180, 2);
     }
   });
   return null;
@@ -678,14 +712,15 @@ function thought(ctx, m, T, over) {
   const y = S - M - h;
   const pad = m.photo ? 166 : 48;
   const name = fit(ctx, m.values.name, { ...LINK, max: 44, min: 28, width: S - M * 2 - pad - 56 });
-  const role = fit(ctx, m.values.subtitle, { ...BODY, max: 33, min: 25, lines: 1, lh: 1.3, width: S - M * 2 - pad - 56 });
+  const role = fit(ctx, m.values.subtitle, { ...BODY, weight: 400, max: 33, min: 25, lines: 1, lh: 1.3, width: S - M * 2 - pad - 56 });
   let photo = emptyPhoto(M, y, h, h);
   if (name || role) sheet(ctx, T, M, y, pad + 56 + Math.max(name?.widths[0] || 0, role?.widths[0] || 0), h, h / 2);
   if (m.photo) photo = drawPhoto(ctx, m, T, round, M + 16, y + 16, h - 32, h - 32);
-  let top = y + (h - (name?.height || 0) - (role?.height || 0)) / 2;
+  const between = name && role ? 6 : 0;
+  let top = y + (h - (name?.height || 0) - (role?.height || 0) - between) / 2;
   if (name) {
     drawBlock(ctx, name, M + pad + 22, top, T.ink);
-    top += name.height;
+    top += name.height + between;
     if (name.truncated) over.add('name');
   }
   if (role) {
@@ -703,13 +738,13 @@ function longPost(ctx, m, T, over) {
   heading(ctx, m, T, over);
   const width = S - M * 2;
   const hasTitle = Boolean(cleanText(m.values.headline));
-  const end = column(ctx, m, over, { x: M, width, top: UNDER_HEAD, bottom: UNDER_HEAD + 154 }, [['headline', { ...TITLE, max: 70, min: 42, lines: 2, prefer: 0.7 }, 0, T.title || T.ink]]);
-  const start = hasTitle ? end + 16 : UNDER_HEAD;
+  const end = column(ctx, m, over, { x: M, width, top: TEXT_TOP, bottom: TEXT_TOP + 130 }, [['headline', { ...TITLE, max: 56, min: 40, lines: 2, prefer: 0.75 }, 0, T.title || T.ink]]);
+  const start = hasTitle ? end + 20 : UNDER_HEAD;
   const text = cleanText(m.values.body);
   if (!text) return null;
   const H = BOTTOM - start;
   const layout = (size) => {
-    setFont(ctx, 400, size);
+    setFont(ctx, 'mono 400', size);
     const indent = size * 1.05;
     const rows = [];
     let y = 0;
@@ -721,7 +756,7 @@ function longPost(ctx, m, T, over) {
       const bullet = /^[-*•]\s+/.test(raw);
       wrap(ctx, raw.replace(/^[-*•]\s+/, ''), width - (bullet ? indent : 0)).forEach((str, i) => {
         rows.push({ str, y, x: bullet ? indent : 0, dot: bullet && i === 0 });
-        y += size * 1.32;
+        y += size * 1.36;
       });
       if (bullet) y += size * 0.14;
     });
@@ -762,7 +797,7 @@ function longPost(ctx, m, T, over) {
 function article(ctx, m, T, over) {
   heading(ctx, m, T, over);
   const c = { x: M, y: UNDER_HEAD, w: S - M * 2, h: BOTTOM - UNDER_HEAD };
-  const H = 372;
+  const H = 330;
   sheet(ctx, T, c.x, c.y, c.w, c.h, 44, 1);
   ctx.save();
   tile(ctx, c.x, c.y, c.w, c.h, 44);
@@ -788,9 +823,9 @@ function article(ctx, m, T, over) {
   ctx.restore();
   column(ctx, m, over, { x: c.x + 48, width: c.w - 96, top: c.y + H + 32, bottom: c.y + c.h - 40, at: 'center' }, [
     ['leadin', { ...LEAD, max: 38 }, 0, T.soft],
-    ['headline', { ...TITLE, max: 88, lines: 3 }, 2, T.ink],
-    ['body', { ...BODY, max: 36, lines: 3 }, 14, T.ink],
-    ['cta', { ...LINK, max: 34, chip: wash(T) }, 20, T.hi],
+    ['headline', { ...TITLE, max: 88, lines: 3 }, GAP.lead, T.ink],
+    ['body', { ...BODY, lines: 3 }, GAP.text, T.ink],
+    ['cta', { ...URL_LINE, chip: wash(T) }, GAP.chip, T.hi],
   ]);
   return photo;
 }
@@ -805,12 +840,12 @@ function adventure(ctx, m, T, over) {
     lift(ctx, T, shape, 56, 22, 0.22);
     const photo = drawPhoto(ctx, m, T, (c, ...a) => tile(c, ...a, 44), p.x, p.y, p.w, p.h);
     if (['stat', 'headline', 'body'].some((id) => cleanText(m.values[id]))) {
-      const h = 292;
+      const h = 356;
       sheet(ctx, T, M + 24, BOTTOM - 24 - h, p.w - 48, h, 32);
       column(ctx, m, over, { x: M + 64, width: p.w - 128, top: BOTTOM - h, bottom: BOTTOM - 48, at: 'center' }, [
         ['stat', { ...TITLE, max: 124, lines: 1, lh: 1.02 }, 0, T.title || T.ink],
-        ['headline', { ...LINK, max: 46, min: 32 }, 0, T.hi],
-        ['body', { ...BODY, max: 33, lines: 2 }, 4, T.ink],
+        ['headline', { ...LINK, max: 46, min: 32 }, GAP.lead, T.hi],
+        ['body', { ...BODY, lines: 2 }, GAP.text, T.ink],
       ]);
     }
     return photo;
@@ -851,9 +886,9 @@ function adventure(ctx, m, T, over) {
   snow([[430, 470], [452, 590], [440, 690], [486, 640], [522, 690], [556, 636], [598, 670]], [shade(light, 0.86), shade(light, 0.74)]);
   range([[60, 810, 420], [860, 760, 470]], S1, [shade(light, 0.24), shade(light, 0.52)], [shade(deep, 0.12), shade(light, 0.38)]);
   heading(ctx, m, T, over);
-  column(ctx, m, over, { x: M, width: S - M * 2, top: TOP - 10, bottom: 440 }, [
+  column(ctx, m, over, { x: M, width: S - M * 2, top: TEXT_TOP, bottom: 440 }, [
     ['stat', { ...TITLE, max: 204, lines: 1, lh: 1 }, 0, T.title || T.ink],
-    ['headline', { ...LINK, max: 56, min: 34 }, 2, T.ink],
+    ['headline', { ...LINK, max: 56, min: 34 }, GAP.lead, T.ink],
   ]);
   const text = fit(ctx, m.values.body, { ...BODY, lines: 3, width: S - M * 2 - 96, balance: true });
   if (text) {
@@ -867,40 +902,40 @@ function adventure(ctx, m, T, over) {
 
 // Announcement: poster type, with the illustration on a disc.
 function announcement(ctx, m, T, over) {
-  if (m.art) rings(ctx, 786, 776, 224);
+  if (m.art) rings(ctx, 792, 792, 224);
   heading(ctx, m, T, over);
-  column(ctx, m, over, { x: M, width: S - M * 2, top: TOP + 6, bottom: 500 }, [
+  column(ctx, m, over, { x: M, width: S - M * 2, top: TEXT_TOP, bottom: 500 }, [
     ['headline', { ...TITLE, max: 138, lines: 2 }, 0, T.ink],
-    ['highlight', { ...TITLE, max: 138, lines: 2 }, 0, T.title || T.hi],
+    ['highlight', { ...TITLE, max: 138, lines: 2 }, FLOW, T.title || T.hi],
   ]);
   if (m.art) {
-    disc(ctx, T, 786, 776, 224);
-    drawArt(ctx, m.art, 786, 776, 330);
+    disc(ctx, T, 792, 792, 224);
+    drawArt(ctx, m.art, 792, 792, 330);
   }
   column(ctx, m, over, { x: M, width: 440, top: 540, bottom: BOTTOM, at: 'bottom' }, [
-    ['body', { ...BODY, max: 42, lines: 8 }, 0, T.ink],
-    ['cta', { ...LINK, lines: 2, chip: '#FFFFFF' }, 26, T.hi],
+    ['body', { ...BODY, lines: 8 }, 0, T.ink],
+    ['cta', { ...URL_LINE, lines: 2, chip: '#FFFFFF' }, GAP.chip, T.hi],
   ]);
   return null;
 }
 
 // Congratulations: the person and the praise, side by side.
 function congratulations(ctx, m, T, over) {
-  const [cx, cy, r] = [310, 660, 246];
+  const [cx, cy, r] = [310, 678, 246];
   rings(ctx, cx, cy, r);
   heading(ctx, m, T, over);
-  column(ctx, m, over, { x: M, width: S - M * 2, top: TOP - 10, bottom: 336, at: 'center' }, [['headline', { ...TITLE, max: 150, lines: 1 }, 0, T.title || T.hi]]);
+  column(ctx, m, over, { x: M, width: S - M * 2, top: TEXT_TOP, bottom: 310 }, [['headline', { ...TITLE, max: 150, lines: 1 }, 0, T.title || T.hi]]);
   const photo = persona(ctx, m, T, cx, cy, r);
   if (m.art) {
     sheet(ctx, T, cx + 66, cy + 96, 176, 176, 88, 1);
     drawArt(ctx, m.art, cx + 154, cy + 184, 126);
   }
-  const c = { x: 590, y: 392, w: S - M - 590, h: BOTTOM - 392 };
+  const c = { x: 590, y: 340, w: S - M - 590, h: BOTTOM - 340 };
   sheet(ctx, T, c.x, c.y, c.w, c.h);
   column(ctx, m, over, { x: c.x + 40, width: c.w - 80, top: c.y + 40, bottom: c.y + c.h - 40, at: 'center' }, [
     ['name', { ...TITLE, max: 80, min: 38, lines: 3 }, 0, T.ink],
-    ['subtitle', { ...LINK, max: 31, min: 24, lines: 2, chip: wash(T) }, 18, T.hi],
-    ['message', { ...BODY, max: 37, min: 26, lines: 7 }, 22, T.ink],
+    ['subtitle', { ...LINK, lines: 2, chip: wash(T) }, GAP.chip, T.hi],
+    ['message', { ...BODY, lines: 7 }, GAP.text, T.ink],
   ]);
   return photo;
 }
@@ -909,27 +944,27 @@ function congratulations(ctx, m, T, over) {
 function thankYou(ctx, m, T, over) {
   heading(ctx, m, T, over);
   const [light, deep] = T.fill;
-  const e = { x: 56, y: 700, w: S - 112, h: 330, r: 44 };
+  const e = { x: M, y: 690, w: S - M * 2, h: BOTTOM - 690, r: 44 };
   const back = new Path2D();
   back.roundRect(e.x, e.y, e.w, e.h, e.r);
   lift(ctx, T, back, 60, 26, 0.3);
   ctx.fillStyle = lin(ctx, 0, e.y, 0, e.y + e.h, [shade(deep, -0.05), deep]);
   ctx.fill(back);
-  const c = { x: 108, y: TOP, w: S - 216, h: 760 };
+  const c = { x: 112, y: UNDER_HEAD, w: S - 224, h: 760 };
   sheet(ctx, T, c.x, c.y, c.w, c.h, 36, 1);
   const r = 122;
-  const cx = c.x + c.w - r - 40;
-  const cy = c.y + r + 40;
+  const cx = c.x + c.w - r - 48;
+  const cy = c.y + r + 48;
   let photo = emptyPhoto(cx - r, cy - r, r * 2, r * 2);
   if (m.photo) {
     photo = persona(ctx, m, T, cx, cy, r);
     drawArt(ctx, m.art, cx - r * 0.76, cy + r * 0.74, 104);
   } else drawArt(ctx, m.art, cx, cy, 252);
-  const x = c.x + 52;
-  column(ctx, m, over, { x, width: cx - r - x - 30, top: c.y + 40, bottom: c.y + 300, at: 'center' }, [['headline', { ...TITLE, max: 128, lines: 2, lh: 1.02 }, 0, T.title || T.hi]]);
-  column(ctx, m, over, { x, width: c.w - 104, top: c.y + 316, bottom: 752 }, [
+  const x = c.x + 48;
+  column(ctx, m, over, { x, width: cx - r - x - 30, top: c.y + 48, bottom: c.y + 292, at: 'center' }, [['headline', { ...TITLE, max: 128, lines: 2 }, 0, T.title || T.hi]]);
+  column(ctx, m, over, { x, width: c.w - 96, top: c.y + 336, bottom: 738 }, [
     ['name', { ...TITLE, max: 54, min: 36, lines: 1, lh: 1.15 }, 0, T.ink],
-    ['message', { ...BODY, max: 40, min: 27, lines: 5 }, 10, T.ink],
+    ['message', { ...BODY, lines: 5 }, GAP.text, T.ink],
   ]);
   // The pocket: two side folds, then the bottom fold over them.
   ctx.save();
@@ -957,7 +992,7 @@ function birthday(ctx, m, T, over) {
   const rnd = seeded('confetti');
   for (let i = 0; i < 74; i += 1) {
     const x = rnd() * S;
-    const y = 150 + rnd() * 600;
+    const y = 150 + rnd() * 530;
     const w = 9 + rnd() * 13;
     ctx.save();
     ctx.translate(x, y);
@@ -994,16 +1029,16 @@ function birthday(ctx, m, T, over) {
     ctx.restore();
   };
   const [c1, c2, c3, c4] = colors;
-  balloon(152, 330, 112, c3);
-  balloon(934, 322, 118, c1);
-  balloon(238, 548, 92, c2);
-  balloon(856, 556, 88, c4);
+  balloon(158, 312, 110, c3);
+  balloon(926, 304, 116, c1);
+  balloon(248, 500, 88, c2);
+  balloon(838, 508, 84, c4);
   heading(ctx, m, T, over);
-  const photo = persona(ctx, m, T, S / 2, 446, 262);
-  column(ctx, m, over, { x: S / 2, width: S - M * 2, top: 742, bottom: BOTTOM + 8, at: 'center', align: 'center' }, [
+  const photo = persona(ctx, m, T, S / 2, 408, 238);
+  column(ctx, m, over, { x: S / 2, width: S - M * 2, top: 700, bottom: BOTTOM, at: 'center', align: 'center' }, [
     ['headline', { ...TITLE, max: 118, lines: 1 }, 0, T.title || T.ink],
-    ['name', { ...TITLE, max: 60, min: 38, lines: 1, lh: 1.15 }, 0, T.ink],
-    ['message', { ...BODY, lines: 2, lh: 1.3, balance: true }, 6, T.soft],
+    ['name', { ...TITLE, max: 60, min: 38, lines: 1, lh: 1.15 }, GAP.name, T.ink],
+    ['message', { ...BODY, lines: 2, balance: true }, GAP.text, T.soft],
   ]);
   return photo;
 }
@@ -1011,7 +1046,7 @@ function birthday(ctx, m, T, over) {
 // Festival greetings: a mandala of petals opening around the festival's illustration.
 function festival(ctx, m, T, over) {
   const cx = S / 2;
-  const cy = 428;
+  const cy = 422;
   const colors = accents(T);
   const petals = (n, inner, outer, wide, from, pick) => {
     for (let i = 0; i < n; i += 1) {
@@ -1029,15 +1064,15 @@ function festival(ctx, m, T, over) {
     }
   };
   const tone = (i, n) => colors[Math.floor((i * colors.length) / n) % colors.length];
-  petals(24, 120, 330, 46, TAU / 48, (i) => [shade(tone(i, 24), 0.78), shade(tone(i, 24), 0.58)]);
-  petals(24, 110, 290, 40, 0, (i) => [shade(tone(i, 24), 0.4), shade(tone(i, 24), 0.05)]);
+  petals(24, 110, 284, 40, TAU / 48, (i) => [shade(tone(i, 24), 0.78), shade(tone(i, 24), 0.58)]);
+  petals(24, 100, 250, 35, 0, (i) => [shade(tone(i, 24), 0.4), shade(tone(i, 24), 0.05)]);
   for (let i = 0; i < 24; i += 1) {
     const q = (TAU * i) / 24;
-    circle(ctx, cx + Math.sin(q) * 312, cy - Math.cos(q) * 312, 6);
+    circle(ctx, cx + Math.sin(q) * 269, cy - Math.cos(q) * 269, 5);
     paint(ctx, tone(i, 24));
   }
   heading(ctx, m, T, over);
-  const r = 214;
+  const r = 184;
   let photo = emptyPhoto(cx - r, cy - r, r * 2, r * 2);
   if (m.photo) photo = persona(ctx, m, T, cx, cy, r);
   else {
@@ -1050,12 +1085,12 @@ function festival(ctx, m, T, over) {
     ctx.strokeStyle = alpha(T.fill[0], 0.28);
     ctx.lineWidth = 2;
     ctx.stroke();
-    drawArt(ctx, m.art, cx, cy, 300);
+    drawArt(ctx, m.art, cx, cy, 258);
   }
-  column(ctx, m, over, { x: cx, width: S - M * 2, top: 770, bottom: BOTTOM + 14, at: 'center', align: 'center' }, [
+  column(ctx, m, over, { x: cx, width: S - M * 2, top: 724, bottom: BOTTOM, at: 'center', align: 'center' }, [
     ['leadin', { ...LEAD, max: 38 }, 0, T.soft],
-    ['headline', { ...TITLE, max: 118, min: 42, lines: 2, prefer: 0.6 }, -4, T.title || T.ink],
-    ['body', { ...BODY, max: 34, min: 26, lines: 3, lh: 1.3, balance: true }, 6, T.ink],
+    ['headline', { ...TITLE, max: 118, min: 42, lines: 2, prefer: 0.6 }, GAP.lead, T.title || T.ink],
+    ['body', { ...BODY, lines: 3, balance: true }, GAP.text, T.ink],
   ]);
   return photo;
 }

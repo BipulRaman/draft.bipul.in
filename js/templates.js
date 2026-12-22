@@ -19,6 +19,7 @@ export const THEMES = [
   { id: 'spectrum', name: 'Spectrum', base: '#FBFCFE', blobs: ['#9CCBFF', '#FFE08F', '#B4E8BE', '#FFCABB'], ink: '#14202E', soft: '#434F5C', hi: '#0A4F9C', fill: ['#1A7FE0', '#0C54AE'], multi: ['#1F86E8', '#2FA84F', '#FFB612', '#EB5231'], title: ['#0B5CB8', '#0C7A5C', '#3F7A1E'], a: '#FFB612', b: '#1F86E8', d: '#22364C' },
   { id: 'prism', name: 'Prism', base: '#F8FDFD', blobs: ['#9DDCFA', '#DDF0A2', '#A5E9D6', '#B5D5FF'], ink: '#0C2430', soft: '#38515C', hi: '#07586F', fill: ['#1287C4', '#0B5590'], multi: ['#1B74E4', '#10A8BE', '#35B56A', '#C5D22E'], title: ['#0B57B5', '#07707F', '#127347'], a: '#FFC02E', b: '#10A8BE', d: '#12404F' },
   { id: 'sunrise', name: 'Sunrise', base: '#FFFCF7', blobs: ['#FFDC8C', '#A9D6FF', '#FFC7B0', '#FFE9BC'], ink: '#26201A', soft: '#574C40', hi: '#97330F', fill: ['#E0602F', '#AB3812'], multi: ['#2486E6', '#FFC224', '#FF9124', '#EA5030'], title: ['#A83210', '#B04A08', '#8A5600'], a: '#FFC224', b: '#EA5030', d: '#54301A' },
+  { id: 'tiranga', name: 'Tiranga', base: '#FDFDFB', blobs: ['#FFD9B5', '#CDEBD2', '#FFECD9', '#D8F0DD'], ink: '#14203F', soft: '#47506B', hi: '#A83A05', fill: ['#DE6414', '#B34406'], dot: ['#F57A2A', '#FFFFFF', '#1F9048'], a: '#1F9048', b: '#F9A66C', d: '#1B2E5A' },
   { id: 'bloom', name: 'Bloom', base: '#F2F8FF', blobs: ['#8CC4FF', '#A9E3FB', '#D3E5FF', '#9FD2FF'], ink: '#0B1F36', soft: '#33485E', hi: '#0A4A8A', fill: ['#1A86E0', '#0A50A8'], a: '#FFB900', b: '#4AA8F5', d: '#0B3566' },
   { id: 'sky', name: 'Sky', base: '#F3FBFF', blobs: ['#A2E3FB', '#BFEFF3', '#D6EEFF', '#ACE0FA'], ink: '#0A2533', soft: '#365260', hi: '#085A7E', fill: ['#1594CF', '#075C94'], a: '#FFB900', b: '#50C2EE', d: '#0A4260' },
   { id: 'mica', name: 'Mica', base: '#F7F8FA', blobs: ['#DCE6F1', '#ECEEF2', '#E3ECF6', '#E6EAF0'], ink: '#1B1B1F', soft: '#4B5058', hi: '#0F5AA3', fill: ['#0F7AD6', '#0A4F9E'], a: '#FFB900', b: '#7FB6E8', d: '#29394B' },
@@ -28,7 +29,6 @@ export const THEMES = [
   { id: 'ember', name: 'Ember', base: '#FFF9F5', blobs: ['#FFC9B0', '#FFE0CA', '#FFEBDD', '#FFC2AB'], ink: '#33150B', soft: '#66443A', hi: '#96300F', fill: ['#DE5B32', '#A5300F'], a: '#FFB900', b: '#F08E69', d: '#62230F' },
   { id: 'cranberry', name: 'Cranberry', base: '#FFF8F9', blobs: ['#FBC4CD', '#FFDCDD', '#FCE6EA', '#F9C2CC'], ink: '#350D16', soft: '#69414A', hi: '#99142F', fill: ['#D13A55', '#94142D'], a: '#FFB900', b: '#EE8597', d: '#5F1424' },
   { id: 'indigo', name: 'Indigo', base: '#F6F7FF', blobs: ['#BFC7FF', '#C4DCFF', '#DEE2FF', '#BBCBFF'], ink: '#15173A', soft: '#444869', hi: '#3B429F', fill: ['#5B66D6', '#3A429E'], a: '#FFB900', b: '#8C97F0', d: '#272C6B' },
-  { id: 'tiranga', name: 'Tiranga', base: '#FDFDFB', blobs: ['#FFD9B5', '#CDEBD2', '#FFECD9', '#D8F0DD'], ink: '#14203F', soft: '#47506B', hi: '#A83A05', fill: ['#DE6414', '#B34406'], a: '#1F9048', b: '#F9A66C', d: '#1B2E5A' },
 ];
 
 export const THEME_BY_ID = Object.fromEntries(THEMES.map((t) => [t.id, t]));
@@ -122,7 +122,7 @@ export const TEMPLATES = [
     id: 'long', label: 'Long post', layout: 'longPost', theme: 'prism', art: null, photo: false,
     fields: [
       line('headline', 'Title', 90, { hint: 'Optional.' }),
-      para('body', 'Text', 3000, { rows: 12, hint: 'Leave an empty line between paragraphs. Start a line with - for a bullet. The text shrinks to fit: roughly 1,000 characters with bullets, or 1,500 in plain paragraphs.' }),
+      para('body', 'Text', 3000, { rows: 12, hint: 'Leave an empty line between paragraphs. Start a line with - for a bullet. The text shrinks to fit: roughly 1,000 characters.' }),
     ],
     defaults: {
       headline: 'Why I keep building small tools',

@@ -32,4 +32,12 @@ SOFTWARE.
 
 ## Selawik
 
-The fonts in `assets/fonts/` are [Selawik](https://github.com/microsoft/Selawik) by Microsoft, licensed under the SIL Open Font License 1.1. The full licence is in [`assets/fonts/OFL.txt`](assets/fonts/OFL.txt).
+The `selawik-*` fonts in `assets/fonts/` are [Selawik](https://github.com/microsoft/Selawik) by Microsoft, licensed under the SIL Open Font License 1.1. The full licence is in [`assets/fonts/OFL.txt`](assets/fonts/OFL.txt).
+
+## Cascadia Mono
+
+The `cascadia-mono-*` fonts in `assets/fonts/` are [Cascadia Mono](https://github.com/microsoft/cascadia-code) by Microsoft, licensed under the SIL Open Font License 1.1. The full licence is in [`assets/fonts/OFL-Cascadia.txt`](assets/fonts/OFL-Cascadia.txt).
+
+## Lora
+
+`assets/fonts/lora-italic-400.woff2` is [Lora](https://github.com/cyrealtype/Lora-Cyrillic) by the Lora Project Authors, licensed under the SIL Open Font License 1.1. The full licence is in [`assets/fonts/OFL-Lora.txt`](assets/fonts/OFL-Lora.txt).
