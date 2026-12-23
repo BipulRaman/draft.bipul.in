@@ -733,66 +733,129 @@ function thought(ctx, m, T, over) {
   return photo;
 }
 
-// Long post: one page with everything on it. The page keeps the same margin on all four sides, and
-// its text lines up with the heading.
+// Long post: title and text on one card. A short opening paragraph becomes a larger intro in the
+// theme colour, and bullet lists sit in a tinted panel.
 function longPost(ctx, m, T, over) {
-  const outer = 24;
-  sheet(ctx, T, outer, outer, S - outer * 2, S - outer * 2, 44, 0.97);
   heading(ctx, m, T, over);
-  const width = S - M * 2;
-  const hasTitle = Boolean(cleanText(m.values.headline));
-  const end = column(ctx, m, over, { x: M, width, top: TEXT_TOP, bottom: TEXT_TOP + 130 }, [['headline', { ...TITLE, max: 56, min: 40, lines: 2, prefer: 0.75 }, 0, T.title || T.ink]]);
-  const start = hasTitle ? end + 20 : UNDER_HEAD;
-  const text = cleanText(m.values.body);
-  if (!text) return null;
-  const H = BOTTOM - start;
-  const layout = (size) => {
-    setFont(ctx, 'mono 400', size);
-    const indent = size * 1.05;
+  const c = { x: M, y: UNDER_HEAD, w: S - M * 2, h: BOTTOM - UNDER_HEAD };
+  const P = 42;
+  const x = c.x + P;
+  const width = c.w - P * 2;
+  sheet(ctx, T, c.x, c.y, c.w, c.h, 44);
+  const title = cleanText(m.values.headline);
+  const body = cleanText(m.values.body);
+  // 58 on a long text; larger when there is little to read, so the title always leads.
+  const max = clamp(58 + (400 - body.length) * 0.07, 58, 80);
+  setFont(ctx, 600, max, TITLE.track);
+  // Devanagari and accented capitals rise above Latin ones and need the same space over them.
+  const rise = Math.max(0, ctx.measureText(title).actualBoundingBoxAscent - max * 0.76);
+  const titleTop = c.y + P + rise;
+  const end = column(ctx, m, over, { x, width, top: titleTop, bottom: titleTop + 134 }, [['headline', { ...TITLE, max, min: 42, lines: 2, prefer: 0.86 }, 0, T.title || T.ink]]);
+  const start = title ? end + 22 : c.y + P;
+  const H = c.y + c.h - P - start;
+
+  // Paragraphs and lists. fresh: an empty line came before it.
+  const blocks = [];
+  let fresh = true;
+  body.split('\n').forEach((raw) => {
+    const text = raw.replace(/^[-*•]\s+/, '');
+    const last = blocks[blocks.length - 1];
+    if (!raw) fresh = true;
+    else {
+      if (text === raw) blocks.push({ text, fresh });
+      else if (last?.items) last.items.push(text);
+      else blocks.push({ items: [text], fresh });
+      fresh = false;
+    }
+  });
+  if (!blocks.length) return null;
+  const intro = blocks.length > 1 && blocks[0].text?.length <= 130 && Boolean(blocks[1].fresh || blocks[1].items);
+
+  // Heights run from the capitals to the lowest letters, so space above and below the text looks equal.
+  // air (0 to 1) opens up lines and paragraphs when the text leaves room.
+  const CAP = 0.7;
+  const LOW = 0.2;
+  const layout = (size, air = 0) => {
+    const between = 0.46 + 0.16 * air;
     const rows = [];
-    let y = 0;
-    text.split('\n').forEach((raw) => {
-      if (!raw) {
-        y += size * 0.55;
-        return;
-      }
-      const bullet = /^[-*•]\s+/.test(raw);
-      wrap(ctx, raw.replace(/^[-*•]\s+/, ''), width - (bullet ? indent : 0)).forEach((str, i) => {
-        rows.push({ str, y, x: bullet ? indent : 0, dot: bullet && i === 0 });
-        y += size * 1.36;
+    const panels = [];
+    // The space under the title grows with the text, so it stays wider than the space between paragraphs.
+    let y = title ? size * (0.7 + 0.6 * air) : 0;
+    let lonely = 0;
+    const put = (text, weight, s, left, w, dot = -1) => {
+      setFont(ctx, weight, s);
+      const lines = wrap(ctx, text, w);
+      if (lines.length > 1 && !lines[lines.length - 1].includes(' ')) lonely += 1;
+      lines.forEach((str, i) => {
+        if (i) y += between * s;
+        rows.push({ str, weight, s, x: left, w, base: y + CAP * s, dot: i ? -1 : dot });
+        y += (CAP + LOW) * s;
       });
-      if (bullet) y += size * 0.14;
+    };
+    blocks.forEach((b, n) => {
+      if (n) y += (b.fresh || b.items || blocks[n - 1].items ? 0.95 + 0.85 * air : between) * size;
+      if (b.items) {
+        const pad = size * 0.9;
+        const indent = pad + size * 0.95;
+        const top = y;
+        y += pad;
+        b.items.forEach((text, i) => {
+          if (i) y += size * (0.66 + 0.3 * air);
+          put(text, 'mono 400', size, indent, width - indent - pad * 0.7, i);
+        });
+        y += pad;
+        panels.push({ y: top, h: y - top });
+      } else if (intro && !n) {
+        put(b.text, 400, size * 1.22, 0, width);
+        y += size * 0.12;
+      } else put(b.text, 'mono 400', size, 0, width);
     });
-    // Measured to the bottom of the last line's letters, not its line box.
-    return { rows, height: rows[rows.length - 1].y + size * 1.23 };
+    return { rows, panels, height: y, lonely };
   };
-  let size = 58;
-  let block = layout(size);
-  while (block.height > H && size > 24) {
+  let size = 48;
+  let page = layout(size);
+  while (page.height > H && size > 24) {
     size -= 0.5;
-    block = layout(size);
+    page = layout(size);
   }
-  let { rows } = block;
-  if (block.height > H) {
-    rows = rows.filter((r) => r.y + size * 1.23 <= H);
+  // A slightly smaller size is better than single words alone on a last line.
+  for (let s = size - 0.5, low = Math.max(24, size * 0.9); s >= low; s -= 0.5) {
+    const next = layout(s);
+    if (next.lonely < page.lonely && next.height <= H) {
+      size = s;
+      page = next;
+    }
+  }
+  for (let air = 0.04; air <= 1; air += 0.04) {
+    const next = layout(size, air);
+    if (next.height > H) break;
+    page = next;
+  }
+  let { rows, panels } = page;
+  if (page.height > H) {
+    rows = rows.filter((r) => r.base + LOW * r.s <= H);
     const last = rows[rows.length - 1];
-    last.str = ellipsize(ctx, last.str, width - last.x);
+    setFont(ctx, last.weight, last.s);
+    last.str = ellipsize(ctx, last.str, last.w);
+    panels = panels.filter((p) => p.y < last.base).map((p) => ({ y: p.y, h: Math.min(p.h, H - p.y) }));
     over.add('body');
   }
-  // Open the lines up slightly so a full page ends exactly on the bottom margin.
-  const lastY = rows[rows.length - 1].y;
-  const stretch = lastY ? clamp((H - size * 1.23) / lastY, 1, 1.25) : 1;
-  const top = start + Math.max(0, (H - lastY * stretch - size * 1.23) / 2);
+  const top = start + Math.max(0, (H - page.height) / 2);
+  panels.forEach((p) => {
+    tile(ctx, x, top + p.y, width, p.h, 24);
+    paint(ctx, wash(T));
+  });
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   rows.forEach((r) => {
-    const base = top + r.y * stretch + size * 1.01;
-    ctx.fillStyle = T.ink;
-    ctx.fillText(r.str, M + r.x, base);
-    if (!r.dot) return;
-    circle(ctx, M + size * 0.34, base - size * 0.33, size * 0.13);
-    paint(ctx, T.hi);
+    setFont(ctx, r.weight, r.s);
+    ctx.fillStyle = r.weight === 400 ? T.hi : T.ink;
+    ctx.fillText(r.str, x + r.x, top + r.base);
+    if (r.dot < 0) return;
+    circle(ctx, x + r.x - size * 0.7, top + r.base - size * 0.31, size * 0.17);
+    paint(ctx, accent(T, r.dot)[0]);
   });
+  if (hasLetterSpacing) ctx.letterSpacing = '0px';
   return null;
 }
 

@@ -122,7 +122,7 @@ export const TEMPLATES = [
     id: 'long', label: 'Long post', layout: 'longPost', theme: 'prism', art: null, photo: false,
     fields: [
       line('headline', 'Title', 90, { hint: 'Optional.' }),
-      para('body', 'Text', 3000, { rows: 12, hint: 'Leave an empty line between paragraphs. Start a line with - for a bullet. The text shrinks to fit: roughly 1,000 characters.' }),
+      para('body', 'Text', 3000, { rows: 12, hint: 'Leave an empty line between paragraphs. Start a line with - for a bullet. A short first paragraph becomes a larger intro. The text shrinks to fit: roughly 1,000 characters.' }),
     ],
     defaults: {
       headline: 'Why I keep building small tools',
