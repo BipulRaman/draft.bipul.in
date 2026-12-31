@@ -84,11 +84,6 @@ export function drawLogo(ctx, img, cx, cy, box, scale = unit) {
   drawImageSmooth(ctx, img, cx - (w * s) / 2, cy - (h * s) / 2, w * s, h * s, scale);
 }
 
-// Illustrations are SVG, so they are drawn directly and stay sharp at any size.
-function drawArt(ctx, img, cx, cy, size) {
-  if (img) ctx.drawImage(img, cx - size / 2, cy - size / 2, size, size);
-}
-
 // ---------------------------------------------------------------- shapes
 
 const circle = (ctx, cx, cy, r) => {
@@ -206,6 +201,19 @@ function sheet(ctx, T, x, y, w, h, r = 40, a = 0.95) {
   lift(ctx, T, shape, 56, 22, 0.2);
   ctx.fillStyle = `rgba(255,255,255,${a})`;
   ctx.fill(shape);
+}
+
+// 3D stickers with a soft shadow. spots: [x, y, size, rotation in degrees], one per sticker; the first sticker lies on top.
+function drawStickers(ctx, T, stickers, spots) {
+  for (let i = Math.min(stickers.length, spots.length) - 1; i >= 0; i -= 1) {
+    const [x, y, size, turn = 0] = spots[i];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((turn * Math.PI) / 180);
+    shadow(ctx, alpha(T.d, 0.26), size * 0.13, size * 0.07);
+    drawImageSmooth(ctx, stickers[i], -size / 2, -size / 2, size, size);
+    ctx.restore();
+  }
 }
 const wash = (T) => shade(T.fill[0], 0.87);
 
@@ -473,15 +481,12 @@ function heading(ctx, m, T, over) {
 
 const emptyPhoto = (x, y, w, h) => ({ box: { x, y, w, h }, maxX: 0, maxY: 0, empty: true });
 
-// Project launch: a desktop window rising from the bottom edge. With a screenshot, the illustration becomes the app icon.
+// Project launch: a desktop window rising from the bottom edge. The stickers stand in it; with a screenshot, they move to the top right corner.
 function launch(ctx, m, T, over) {
   heading(ctx, m, T, over);
-  const icon = m.photo && m.art;
-  if (icon) {
-    sheet(ctx, T, S - M - 156, TEXT_TOP, 156, 156, 38);
-    drawArt(ctx, m.art, S - M - 78, TEXT_TOP + 78, 118);
-  }
-  column(ctx, m, over, { x: M, width: S - M * 2 - (icon ? 190 : 0), top: TEXT_TOP, bottom: 566 }, [
+  const icon = m.photo && m.stickers.length;
+  if (icon) drawStickers(ctx, T, m.stickers, [[S - M - 96, TEXT_TOP + 82, 184], [S - M - 150, TEXT_TOP + 214, 88, -10], [S - M - 44, TEXT_TOP + 222, 78, 10]]);
+  column(ctx, m, over, { x: M, width: S - M * 2 - (icon ? 214 : 0), top: TEXT_TOP, bottom: 566 }, [
     ['leadin', LEAD, 0, T.soft],
     ['headline', { ...TITLE, max: 148, lines: 2 }, GAP.lead, T.title || T.ink],
     ['body', { ...BODY, lines: 3 }, GAP.text, T.ink],
@@ -499,9 +504,9 @@ function launch(ctx, m, T, over) {
       circle(ctx, S / 2, body[1] + body[3] / 2, r);
       paint(ctx, 'rgba(255,255,255,0.34)');
     });
-    drawArt(ctx, m.art, S / 2, body[1] + body[3] / 2, 330);
   }
   ctx.restore();
+  if (!m.photo) drawStickers(ctx, T, m.stickers, [[S / 2, 872, 330], [244, 900, 176, -8], [S - 244, 900, 176, 8]]);
   ctx.strokeStyle = T.ink;
   ctx.lineWidth = 2.5;
   ctx.lineCap = 'round';
@@ -566,9 +571,10 @@ function talk(ctx, m, T, over) {
   const y = 480;
   const H = bottom - y;
   const ids = ['date', 'time', 'venue'].filter((id) => cleanText(m.values[id]));
-  const picture = Boolean(m.photo || m.art);
+  const picture = Boolean(m.photo || m.stickers.length);
   const card = ids.length ? (picture ? 628 : W) : 0;
   let photo = null;
+  let around = [];
   if (picture) {
     const p = { x: M + (card ? card + 24 : 0), w: W - (card ? card + 24 : 0) };
     const cx = p.x + p.w / 2;
@@ -577,22 +583,20 @@ function talk(ctx, m, T, over) {
     shape.roundRect(p.x, y, p.w, H, 40);
     lift(ctx, T, shape, 56, 22, 0.2);
     photo = drawPhoto(ctx, m, T, (c, ...a) => tile(c, ...a, 40), p.x, y, p.w, H, { figure: false, fill: lin(ctx, 0, y, 0, y + H, [wash(T), shade(T.fill[0], 0.62)]) });
-    if (m.photo) {
-      if (m.art) {
-        sheet(ctx, T, p.x + p.w - 128, y + H - 128, 108, 108, 54, 1);
-        drawArt(ctx, m.art, p.x + p.w - 74, y + H - 74, 76);
-      }
-    } else {
+    if (!m.photo) {
       ctx.save();
       ctx.clip(shape);
       rings(ctx, cx, cy, 128);
-      drawArt(ctx, m.art, cx, cy, Math.min(270, H - 60));
       ctx.restore();
     }
+    around = m.photo
+      ? [[p.x + p.w - 52, y + H - 52, 168, 6], [p.x + 8, y + 12, 104, -10], [p.x + p.w - 8, y + 6, 84, 10]]
+      : [[cx, cy, Math.min(p.w - 40, H - 90, 300)], [p.x + 20, y + 24, 104, -10], [p.x + p.w - 16, y + H - 24, 96, 10]];
   }
+  if (card) sheet(ctx, T, M, y, card, H);
+  drawStickers(ctx, T, m.stickers, around);
   if (!card) return photo;
 
-  sheet(ctx, T, M, y, card, H);
   const gap = 20;
   const spec = { weight: 'mono 600', min: 24, lines: 3, lh: 1.2, width: card - 156, prefer: 0.82 };
   let size = 36;
@@ -626,11 +630,8 @@ function milestone(ctx, m, T, over) {
   shape.roundRect(p.x, p.y, p.w, p.h, 44);
   lift(ctx, T, shape, 56, 22, 0.22);
   const photo = drawPhoto(ctx, m, T, (c, ...a) => tile(c, ...a, 44), p.x, p.y, p.w, p.h);
-  if (m.art) {
-    disc(ctx, T, M + 92, UNDER_HEAD + 92, 92);
-    drawArt(ctx, m.art, M + 92, UNDER_HEAD + 92, 132);
-  }
-  column(ctx, m, over, { x: M, width: 448, top: m.art ? 372 : UNDER_HEAD, bottom: BOTTOM, at: 'bottom' }, [
+  drawStickers(ctx, T, m.stickers, [[M + 104, UNDER_HEAD + 108, 208], [M + 262, UNDER_HEAD + 66, 112, 8], [M + 330, UNDER_HEAD + 164, 88, -8]]);
+  column(ctx, m, over, { x: M, width: 448, top: m.stickers.length ? 384 : UNDER_HEAD, bottom: BOTTOM, at: 'bottom' }, [
     ['leadin', { ...LEAD, lines: 2, prefer: 0.8 }, 0, T.soft],
     ['headline', { ...TITLE, max: 104, min: 40, lines: 4 }, GAP.lead, T.title || T.ink],
     ['subtitle', { ...LINK, lines: 2, chip: wash(T) }, GAP.chip, T.hi],
@@ -642,8 +643,8 @@ function milestone(ctx, m, T, over) {
 // Tips: one card, big coloured numbers and hairlines between the points.
 function tips(ctx, m, T, over) {
   heading(ctx, m, T, over);
-  drawArt(ctx, m.art, S - M - 118, 286, 244);
-  column(ctx, m, over, { x: M, width: m.art ? 660 : S - M * 2, top: TEXT_TOP, bottom: 402, at: 'center' }, [['headline', { ...TITLE, max: 92, lines: 3 }, 0, T.ink]]);
+  drawStickers(ctx, T, m.stickers, [[S - M - 126, 290, 226], [S - M - 246, 206, 92, -10], [S - M - 22, 398, 84, 10]]);
+  column(ctx, m, over, { x: M, width: m.stickers.length ? 640 : S - M * 2, top: TEXT_TOP, bottom: 402, at: 'center' }, [['headline', { ...TITLE, max: 92, lines: 3 }, 0, T.ink]]);
   const all = cleanText(m.values.points).split('\n').filter(Boolean);
   const points = all.slice(0, 4);
   if (all.length > 4) over.add('points');
@@ -714,11 +715,13 @@ function thought(ctx, m, T, over) {
   const h = 176;
   const y = S - M - h;
   const pad = m.photo ? 166 : 48;
-  const name = fit(ctx, m.values.name, { ...LINK, max: 44, min: 28, width: S - M * 2 - pad - 56 });
-  const role = fit(ctx, m.values.subtitle, { ...BODY, weight: 400, max: 33, min: 25, lines: 1, lh: 1.3, width: S - M * 2 - pad - 56 });
+  const room = S - M * 2 - pad - 56 - [0, 190, 290, 290][m.stickers.length];
+  const name = fit(ctx, m.values.name, { ...LINK, max: 44, min: 28, width: room });
+  const role = fit(ctx, m.values.subtitle, { ...BODY, weight: 400, max: 33, min: 25, lines: 1, lh: 1.3, width: room });
   let photo = emptyPhoto(M, y, h, h);
   if (name || role) sheet(ctx, T, M, y, pad + 56 + Math.max(name?.widths[0] || 0, role?.widths[0] || 0), h, h / 2);
   if (m.photo) photo = drawPhoto(ctx, m, T, round, M + 16, y + 16, h - 32, h - 32);
+  drawStickers(ctx, T, m.stickers, [[S - M - 88, y + 86, 180], [S - M - 220, y + 130, 100, -8], [S - M - 214, y + 34, 78, 8]]);
   const between = name && role ? 6 : 0;
   let top = y + (h - (name?.height || 0) - (role?.height || 0) - between) / 2;
   if (name) {
@@ -750,8 +753,10 @@ function longPost(ctx, m, T, over) {
   // Devanagari and accented capitals rise above Latin ones and need the same space over them.
   const rise = Math.max(0, ctx.measureText(title).actualBoundingBoxAscent - max * 0.76);
   const titleTop = c.y + P + rise;
-  const end = column(ctx, m, over, { x, width, top: titleTop, bottom: titleTop + 134 }, [['headline', { ...TITLE, max, min: 42, lines: 2, prefer: 0.86 }, 0, T.title || T.ink]]);
-  const start = title ? end + 22 : c.y + P;
+  const sticker = m.stickers.length > 0;
+  drawStickers(ctx, T, m.stickers, [[c.x + c.w - 84, c.y + 56, 144, 6]]);
+  const end = column(ctx, m, over, { x, width: width - (sticker ? 124 : 0), top: titleTop, bottom: titleTop + 134 }, [['headline', { ...TITLE, max, min: 42, lines: 2, prefer: 0.86 }, 0, T.title || T.ink]]);
+  const start = title ? end + 22 : c.y + (sticker ? 142 : P);
   const H = c.y + c.h - P - start;
 
   // Paragraphs and lists. fresh: an empty line came before it.
@@ -887,6 +892,9 @@ function article(ctx, m, T, over) {
     }
   }
   ctx.restore();
+  drawStickers(ctx, T, m.stickers, m.photo
+    ? [[c.x + c.w - 104, c.y + H - 8, 160, 6]]
+    : [[S / 2, c.y + 168, 276], [c.x + 200, c.y + 188, 178, -8], [c.x + c.w - 200, c.y + 188, 178, 8]]);
   column(ctx, m, over, { x: c.x + 48, width: c.w - 96, top: c.y + H + 32, bottom: c.y + c.h - 40, at: 'center' }, [
     ['leadin', { ...LEAD, max: 38 }, 0, T.soft],
     ['headline', { ...TITLE, max: 88, lines: 3 }, GAP.lead, T.ink],
@@ -914,6 +922,7 @@ function adventure(ctx, m, T, over) {
         ['body', { ...BODY, lines: 2 }, GAP.text, T.ink],
       ]);
     }
+    drawStickers(ctx, T, m.stickers, [[S - M - 118, BOTTOM - 384, 190, 6]]);
     return photo;
   }
   const sky = lin(ctx, 0, 0, 0, 900, [T.blobs[0], shade(T.blobs[0], 0.5), '#FFF6E2', '#FFE7BF']);
@@ -963,20 +972,23 @@ function adventure(ctx, m, T, over) {
     drawBlock(ctx, text, M + 48, S - M - h + 28, T.ink);
     if (text.truncated) over.add('body');
   }
+  // Beside the caption, or above it when the caption is wide.
+  const beside = !text || Math.max(...text.widths) + 96 < 700;
+  drawStickers(ctx, T, m.stickers, [[S - M - 108, beside ? BOTTOM - 108 : BOTTOM - text.height - 176, 220]]);
   return photo;
 }
 
-// Announcement: poster type, with the illustration on a disc.
+// Announcement: poster type, with the first sticker on a disc and the others on its edge.
 function announcement(ctx, m, T, over) {
-  if (m.art) rings(ctx, 792, 792, 224);
+  if (m.stickers.length) rings(ctx, 792, 792, 224);
   heading(ctx, m, T, over);
   column(ctx, m, over, { x: M, width: S - M * 2, top: TEXT_TOP, bottom: 500 }, [
     ['headline', { ...TITLE, max: 138, lines: 2 }, 0, T.ink],
     ['highlight', { ...TITLE, max: 138, lines: 2 }, FLOW, T.title || T.hi],
   ]);
-  if (m.art) {
+  if (m.stickers.length) {
     disc(ctx, T, 792, 792, 224);
-    drawArt(ctx, m.art, 792, 792, 330);
+    drawStickers(ctx, T, m.stickers, [[792, 796, 322], [622, 640, 128, -10], [956, 942, 112, 10]]);
   }
   column(ctx, m, over, { x: M, width: 440, top: 540, bottom: BOTTOM, at: 'bottom' }, [
     ['body', { ...BODY, lines: 8 }, 0, T.ink],
@@ -992,10 +1004,6 @@ function congratulations(ctx, m, T, over) {
   heading(ctx, m, T, over);
   column(ctx, m, over, { x: M, width: S - M * 2, top: TEXT_TOP, bottom: 310 }, [['headline', { ...TITLE, max: 150, lines: 1 }, 0, T.title || T.hi]]);
   const photo = persona(ctx, m, T, cx, cy, r);
-  if (m.art) {
-    sheet(ctx, T, cx + 66, cy + 96, 176, 176, 88, 1);
-    drawArt(ctx, m.art, cx + 154, cy + 184, 126);
-  }
   const c = { x: 590, y: 340, w: S - M - 590, h: BOTTOM - 340 };
   sheet(ctx, T, c.x, c.y, c.w, c.h);
   column(ctx, m, over, { x: c.x + 40, width: c.w - 80, top: c.y + 40, bottom: c.y + c.h - 40, at: 'center' }, [
@@ -1003,6 +1011,7 @@ function congratulations(ctx, m, T, over) {
     ['subtitle', { ...LINK, lines: 2, chip: wash(T) }, GAP.chip, T.hi],
     ['message', { ...BODY, lines: 7 }, GAP.text, T.ink],
   ]);
+  drawStickers(ctx, T, m.stickers, [[cx + 172, cy + 196, 216, 0], [cx - 178, cy - 178, 138, -10], [cx + 176, cy - 190, 104, 10]]);
   return photo;
 }
 
@@ -1024,8 +1033,8 @@ function thankYou(ctx, m, T, over) {
   let photo = emptyPhoto(cx - r, cy - r, r * 2, r * 2);
   if (m.photo) {
     photo = persona(ctx, m, T, cx, cy, r);
-    drawArt(ctx, m.art, cx - r * 0.76, cy + r * 0.74, 104);
-  } else drawArt(ctx, m.art, cx, cy, 252);
+    drawStickers(ctx, T, m.stickers, [[cx - r * 0.76, cy + r * 0.72, 124, -6]]);
+  } else drawStickers(ctx, T, m.stickers, [[cx, cy, 262]]);
   const x = c.x + 48;
   column(ctx, m, over, { x, width: cx - r - x - 30, top: c.y + 48, bottom: c.y + 292, at: 'center' }, [['headline', { ...TITLE, max: 128, lines: 2 }, 0, T.title || T.hi]]);
   column(ctx, m, over, { x, width: c.w - 96, top: c.y + 336, bottom: 738 }, [
@@ -1049,6 +1058,7 @@ function thankYou(ctx, m, T, over) {
   flap([[q, t], [S / 2 - 20, t + 214], [q, b + 60]], [shade(light, 0.2), light]);
   flap([[l - 20, b + 30], [S / 2 - 34, t + 176], [S / 2 + 34, t + 176], [q + 20, b + 30]], [shade(light, 0.36), shade(light, 0.06)]);
   ctx.restore();
+  drawStickers(ctx, T, m.stickers.slice(1), [[S / 2, 900, 132], [S - M - 104, BOTTOM - 78, 128, 8]]);
   return photo;
 }
 
@@ -1101,6 +1111,7 @@ function birthday(ctx, m, T, over) {
   balloon(838, 508, 84, c4);
   heading(ctx, m, T, over);
   const photo = persona(ctx, m, T, S / 2, 408, 238);
+  drawStickers(ctx, T, m.stickers, [[S / 2 + 196, 570, 196], [S / 2 - 196, 582, 164, -6], [S / 2 - 206, 232, 124, -8]]);
   column(ctx, m, over, { x: S / 2, width: S - M * 2, top: 700, bottom: BOTTOM, at: 'center', align: 'center' }, [
     ['headline', { ...TITLE, max: 118, lines: 1 }, 0, T.title || T.ink],
     ['name', { ...TITLE, max: 60, min: 38, lines: 1, lh: 1.15 }, GAP.name, T.ink],
@@ -1109,54 +1120,25 @@ function birthday(ctx, m, T, over) {
   return photo;
 }
 
-// Festival greetings: a mandala of petals opening around the festival's illustration.
+// Festival greetings: the festival's own objects, large, over a pool of light. A photo takes the centre and they move around it.
 function festival(ctx, m, T, over) {
   const cx = S / 2;
-  const cy = 422;
-  const colors = accents(T);
-  const petals = (n, inner, outer, wide, from, pick) => {
-    for (let i = 0; i < n; i += 1) {
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(from + (TAU * i) / n);
-      ctx.beginPath();
-      ctx.moveTo(0, -inner);
-      ctx.bezierCurveTo(wide, -inner - (outer - inner) * 0.25, wide, -outer + (outer - inner) * 0.32, 0, -outer);
-      ctx.bezierCurveTo(-wide, -outer + (outer - inner) * 0.32, -wide, -inner - (outer - inner) * 0.25, 0, -inner);
-      ctx.closePath();
-      shadow(ctx, alpha(T.d, 0.18), 16, 4);
-      paint(ctx, lin(ctx, 0, -outer, 0, -inner, pick(i)));
-      ctx.restore();
-    }
-  };
-  const tone = (i, n) => colors[Math.floor((i * colors.length) / n) % colors.length];
-  petals(24, 110, 284, 40, TAU / 48, (i) => [shade(tone(i, 24), 0.78), shade(tone(i, 24), 0.58)]);
-  petals(24, 100, 250, 35, 0, (i) => [shade(tone(i, 24), 0.4), shade(tone(i, 24), 0.05)]);
-  for (let i = 0; i < 24; i += 1) {
-    const q = (TAU * i) / 24;
-    circle(ctx, cx + Math.sin(q) * 269, cy - Math.cos(q) * 269, 5);
-    paint(ctx, tone(i, 24));
-  }
+  const cy = 388;
+  const light = ctx.createRadialGradient(cx, cy, 0, cx, cy, 430);
+  [[0, 0.92], [0.45, 0.6], [1, 0]].forEach(([at, a]) => light.addColorStop(at, `rgba(255,255,255,${a})`));
+  ctx.fillStyle = light;
+  ctx.fillRect(cx - 430, cy - 430, 860, 860);
   heading(ctx, m, T, over);
-  const r = 184;
+  const r = 214;
   let photo = emptyPhoto(cx - r, cy - r, r * 2, r * 2);
-  if (m.photo) photo = persona(ctx, m, T, cx, cy, r);
-  else {
-    const shape = new Path2D();
-    shape.arc(cx, cy, r, 0, TAU);
-    lift(ctx, T, shape, 40, 14, 0.3);
-    ctx.fillStyle = lin(ctx, 0, cy - r, 0, cy + r, ['#FFFFFF', shade(T.blobs[0], 0.72)]);
-    ctx.fill(shape);
-    circle(ctx, cx, cy, r - 14);
-    ctx.strokeStyle = alpha(T.fill[0], 0.28);
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    drawArt(ctx, m.art, cx, cy, 258);
-  }
-  column(ctx, m, over, { x: cx, width: S - M * 2, top: 724, bottom: BOTTOM, at: 'center', align: 'center' }, [
-    ['leadin', { ...LEAD, max: 38 }, 0, T.soft],
-    ['headline', { ...TITLE, max: 118, min: 42, lines: 2, prefer: 0.6 }, GAP.lead, T.title || T.ink],
-    ['body', { ...BODY, lines: 3, balance: true }, GAP.text, T.ink],
+  if (m.photo) {
+    photo = persona(ctx, m, T, cx, cy, r);
+    drawStickers(ctx, T, m.stickers, [[cx - 212, cy + 118, 224, -4], [cx + 216, cy + 128, 182, 6], [cx + 204, cy - 146, 124, 10]]);
+  } else drawStickers(ctx, T, m.stickers, [[cx, cy, 392], [cx - 334, cy + 26, 226, -8], [cx + 334, cy + 26, 226, 8]]);
+  column(ctx, m, over, { x: cx, width: S - M * 2, top: m.photo || m.stickers.length ? 648 : TEXT_TOP, bottom: BOTTOM, at: 'center', align: 'center' }, [
+    ['leadin', { ...LEAD, max: 42 }, 0, T.soft],
+    ['headline', { ...TITLE, max: 136, min: 42, lines: 2, prefer: 0.74 }, GAP.lead, T.title || T.hi],
+    ['body', { ...BODY, lines: 4, balance: true }, GAP.text, T.ink],
   ]);
   return photo;
 }
@@ -1165,7 +1147,7 @@ const LAYOUTS = { launch, talk, milestone, tips, thought, longPost, article, adv
 
 /**
  * Draws one post.
- * model: { template, values, theme, art: Image | null, photo: { image, tx } | null, brand: { name, tagline, showLogo }, logo: Image | null }
+ * model: { template, values, theme, stickers: Image[], photo: { image, tx } | null, brand: { name, tagline, showLogo }, logo: Image | null }
  * Returns { photo: { box, maxX, maxY, empty } | null in post units, overflow: field ids that were shortened }.
  */
 export function renderPost(ctx, scale, model) {

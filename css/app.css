@@ -133,6 +133,10 @@ fieldset {
   height: 20px;
   fill: currentColor;
 }
+.icon--12 {
+  width: 12px;
+  height: 12px;
+}
 .icon--16 {
   width: 16px;
   height: 16px;
@@ -1069,44 +1073,182 @@ select.input:focus {
   font-weight: 600;
 }
 
-.art-group {
+.picks {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 8px calc(-1 * var(--panel-x)) 14px;
+  padding: 12px var(--panel-x);
+  border-bottom: 1px solid var(--stroke);
+  background: var(--surface);
+}
+.picks__list {
+  display: flex;
+  flex: none;
+  gap: 18px;
+  margin: 0;
+  padding: 6px 0 0;
+  list-style: none;
+}
+.picks__list:focus {
+  outline: none;
+}
+.picks__list:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 4px;
+}
+.picks__hint {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-3);
+}
+.pick {
+  position: relative;
+  width: 56px;
+  height: 56px;
+}
+.picks__list.is-sorting .pick {
+  transition: transform 0.2s var(--ease-out);
+}
+.pick__body {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 1px solid var(--brand);
+  border-radius: var(--radius-m);
+  background: var(--brand-soft);
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.pick__body:hover {
+  background: var(--brand-soft-hover);
+}
+.pick__body img {
+  width: 40px;
+  height: 40px;
+  pointer-events: none;
+}
+.picks__list .pick.is-dragging {
+  z-index: 1;
+  transition: none;
+}
+.pick.is-dragging .pick__body {
+  background: var(--surface);
+  box-shadow: var(--shadow-8);
+  cursor: grabbing;
+}
+.pick__num {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--brand);
+  color: #FFFFFF;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 600;
+  pointer-events: none;
+}
+.pick__remove {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--stroke-strong), var(--shadow-2);
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.pick__remove:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+.pick--empty {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--stroke-strong);
+  border-radius: var(--radius-m);
+  color: var(--fg-disabled);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sticker-group + .sticker-group {
   margin-top: 14px;
 }
-.art-group__label {
+.sticker-group__label {
   margin-bottom: 6px;
   font-size: 12px;
   line-height: 16px;
   color: var(--fg-3);
 }
-.arts {
+.stickers {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 6px;
 }
-.art {
+.sticker {
+  position: relative;
   display: grid;
   place-items: center;
   aspect-ratio: 1;
   padding: 0;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-m);
-  background: var(--art-bg);
+  background: var(--surface-2);
   cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
 }
-.art img {
-  width: 72%;
-  height: 72%;
+.sticker:hover {
+  background: var(--surface-hover);
+}
+.sticker img {
+  width: 68%;
+  height: 68%;
   pointer-events: none;
-  transition: transform 0.2s var(--ease-out);
 }
-.art:hover img {
-  transform: scale(1.1);
+.sticker[aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
 }
-.art[aria-pressed="true"] {
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand);
+.sticker__badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--brand);
+  color: #FFFFFF;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 600;
 }
-.art:focus-visible {
-  outline-offset: 5px;
+.sticker__badge:empty {
+  display: none;
 }
 
 /* ------------------------------------------------------------ toast */
@@ -1387,6 +1529,12 @@ select.input:focus {
   }
   .choice {
     padding: 10px 8px;
+  }
+  .pick__remove {
+    top: -10px;
+    right: -10px;
+    width: 28px;
+    height: 28px;
   }
   .toast__close {
     width: 36px;

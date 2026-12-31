@@ -1,5 +1,5 @@
 import { TEMPLATES, TEMPLATE_BY_ID, THEMES, THEME_BY_ID, FESTIVALS, FESTIVAL_BY_ID, BRAND_DEFAULTS, OWN_PHOTO } from './templates.js';
-import { ART_GROUPS, ART_NAMES, artSrc } from './art.js';
+import { STICKER_GROUPS, STICKER_NAMES, stickerSrc } from './stickers.js';
 import { renderPost, drawLogo, POST_SIZE, ZOOM_RANGE, cleanText } from './renderer.js';
 import { loadPhoto, readImage, grayscale } from './photo.js';
 
@@ -41,11 +41,12 @@ function icon(id, extra = '') {
 const freshPost = (t) => ({
   values: { ...t.defaults },
   theme: t.theme,
-  art: t.art || '',
+  stickers: [...t.stickers],
   bw: false,
   ...(t.presets ? { festival: '' } : {}),
 });
 
+const maxStickers = (t) => t.maxStickers || 3;
 const freshTx = () => ({ zoom: 1, px: 0, py: 0 });
 // Posts in one photo slot share a photo: posts about Bipul share his portrait, posts about someone
 // else share theirs, and projects, articles, adventures and greetings each keep their own.
@@ -111,9 +112,12 @@ function restore() {
       if (typeof s.values?.[f.id] === 'string') p.values[f.id] = s.values[f.id].slice(0, f.maxLength);
     }
     if (THEME_BY_ID[s.theme]) p.theme = s.theme;
-    if (t.art && (s.art === '' || ART_NAMES[s.art])) p.art = s.art;
     if (typeof s.bw === 'boolean') p.bw = s.bw;
     if (t.presets && FESTIVAL_BY_ID[s.festival]) p.festival = s.festival;
+    if (Array.isArray(s.stickers)) p.stickers = [...new Set(s.stickers)].filter((id) => STICKER_NAMES[id]).slice(0, maxStickers(t));
+    // Posts saved before stickers had a single illustration instead (art).
+    else if (s.art === '') p.stickers = [];
+    else if (p.festival) p.stickers = [...FESTIVAL_BY_ID[p.festival].stickers];
   }
   for (const key of ['name', 'tagline']) {
     if (typeof saved.brand?.[key] === 'string') state.brand[key] = saved.brand[key].slice(0, 80);
@@ -136,7 +140,7 @@ function snapshot({ withLogo = true } = {}) {
     for (const f of t.fields) if ((p.values[f.id] ?? '') !== (d.values[f.id] ?? '')) values[f.id] = p.values[f.id] ?? '';
     if (Object.keys(values).length) out.values = values;
     if (p.theme !== d.theme) out.theme = p.theme;
-    if (p.art !== d.art) out.art = p.art;
+    if (p.stickers.join() !== d.stickers.join()) out.stickers = p.stickers;
     if (p.bw !== d.bw) out.bw = p.bw;
     if ((p.festival || '') !== (d.festival || '')) out.festival = p.festival;
     if (Object.keys(out).length) posts[t.id] = out;
@@ -214,14 +218,14 @@ async function buildModel(id) {
   const t = TEMPLATE_BY_ID[id];
   const p = state.posts[id];
   const theme = THEME_BY_ID[p.theme] || THEME_BY_ID[t.theme];
-  const art = p.art ? image(artSrc(p.art)) : null;
-  const [logo] = await Promise.all([loadLogo(), art?.promise]);
+  const stickers = p.stickers.map((s) => image(stickerSrc(s)));
+  const [logo] = await Promise.all([loadLogo(), ...stickers.map((e) => e.promise)]);
   const ph = photoFor(t);
   return {
     template: t,
     values: p.values,
     theme,
-    art: art?.ready ? art.img : null,
+    stickers: stickers.filter((e) => e.ready).map((e) => e.img),
     photo: ph?.photo ? { image: p.bw ? grayscale(ph.photo) : ph.photo.image, tx: ph.tx } : null,
     brand: state.brand,
     logo,
@@ -255,8 +259,11 @@ const ui = {
   zoom: $('#zoom'),
   bw: $('#bw'),
   themeList: $('#themeList'),
-  artSection: $('#artSection'),
-  artGroups: $('#artGroups'),
+  stickerGroups: $('#stickerGroups'),
+  stickerHint: $('#stickerHint'),
+  stickerPicks: $('#stickerPicks'),
+  picksHint: $('#picksHint'),
+  picksStatus: $('#picksStatus'),
   brandName: $('#brandName'),
   brandTagline: $('#brandTagline'),
   showLogo: $('#showLogo'),
@@ -450,7 +457,7 @@ function selectTemplate(id) {
   buildTextFields();
   syncPhotoPanel();
   syncThemes();
-  syncArt();
+  syncStickers();
   syncFestivalPickers();
   ui.frame.classList.remove('is-switching');
   void ui.frame.offsetWidth;
@@ -475,7 +482,7 @@ const festivalOptions = () => [
 function applyFestival(f, message = `${f.label} template applied.`) {
   const from = state.templateId;
   state.templateId = FESTIVAL_TEMPLATE.id;
-  const next = { ...structuredClone(post()), values: { ...f.values }, art: f.art, theme: f.theme, festival: f.id };
+  const next = { ...structuredClone(post()), values: { ...f.values }, stickers: [...f.stickers], theme: f.theme, festival: f.id };
   replacePost(next, message, { returnTo: from });
 }
 
@@ -536,7 +543,7 @@ function festivalPicker(t, p) {
   return el('div', { class: 'field field--picker' }, [
     el('label', { for: 'festival', text: 'Festival template' }),
     select,
-    el('p', { class: 'field__hint', id: 'festival-hint', text: 'Fills in the greeting, illustration and colours. You can still change everything.' }),
+    el('p', { class: 'field__hint', id: 'festival-hint', text: 'Fills in the greeting, stickers and colours. You can still change everything.' }),
   ]);
 }
 
@@ -596,7 +603,7 @@ $('#clearText').addEventListener('click', () => {
   ui.textFields.querySelector('[data-field] .input')?.focus();
 });
 
-// Starts the current post over: text, colours, illustration and its photo. A greeting made from a festival
+// Starts the current post over: text, colours, stickers and its photo. A greeting made from a festival
 // template goes back to that template. Undo brings all of it back, photo included.
 function resetPost() {
   const t = template();
@@ -606,7 +613,7 @@ function resetPost() {
   const before = { post: structuredClone(state.posts[id]), photo: ph ? { photo: ph.photo, tx: { ...ph.tx } } : null };
   const f = currentFestival(t, post());
   state.posts[id] = f
-    ? { ...freshPost(t), values: { ...f.values }, art: f.art, theme: f.theme, festival: f.id }
+    ? { ...freshPost(t), values: { ...f.values }, stickers: [...f.stickers], theme: f.theme, festival: f.id }
     : freshPost(t);
   if (slot) setSlotPhoto(slot, defaultPhoto(slot), framing(defaultPhoto(slot)));
   selectTemplate(id);
@@ -872,7 +879,6 @@ function buildThemes() {
     const input = el('input', { type: 'radio', name: 'theme', value: theme.id, class: 'sr-only' });
     input.addEventListener('change', () => {
       post().theme = theme.id;
-      syncArt();
       changed();
     });
     const [p, q, r] = theme.blobs;
@@ -890,31 +896,189 @@ function syncThemes() {
   if (radio) radio.checked = true;
 }
 
-function buildArt() {
-  for (const group of ART_GROUPS) {
-    const grid = el('div', { class: 'arts', role: 'group', 'aria-label': group.label });
+function buildStickers() {
+  for (const group of STICKER_GROUPS) {
+    const grid = el('div', { class: 'stickers', role: 'group', 'aria-label': group.label });
     for (const id of group.items) {
-      grid.append(el('button', { type: 'button', class: 'art', 'data-art': id, 'aria-pressed': 'false', title: ART_NAMES[id], onclick: () => chooseArt(id) }, [
-        el('img', { src: artSrc(id), alt: ART_NAMES[id], width: 40, height: 40 }),
-      ]));
+      const button = el('button', {
+        type: 'button', class: 'sticker', 'data-sticker': id, 'aria-pressed': 'false', title: STICKER_NAMES[id],
+      }, [
+        el('img', { src: stickerSrc(id), alt: STICKER_NAMES[id], loading: 'lazy', width: 32, height: 32 }),
+        el('span', { class: 'sticker__badge', 'aria-hidden': 'true' }),
+      ]);
+      button.addEventListener('click', () => toggleSticker(id));
+      grid.append(button);
     }
-    ui.artGroups.append(el('div', { class: 'art-group' }, [el('p', { class: 'art-group__label', text: group.label }), grid]));
+    ui.stickerGroups.append(el('div', { class: 'sticker-group' }, [el('p', { class: 'sticker-group__label', text: group.label }), grid]));
   }
 }
 
-// Choosing the selected illustration again removes it.
-function chooseArt(id) {
-  post().art = post().art === id ? '' : id;
-  syncArt();
+function toggleSticker(id) {
+  const t = template();
+  const p = post();
+  const at = p.stickers.indexOf(id);
+  if (at >= 0) p.stickers.splice(at, 1);
+  else if (maxStickers(t) === 1) p.stickers = [id];
+  else if (p.stickers.length >= maxStickers(t)) {
+    toast(`You can use up to ${maxStickers(t)} stickers. Remove one above to add another.`, 'warning');
+    return;
+  } else p.stickers.push(id);
+  syncStickers();
   changed();
 }
 
-function syncArt() {
-  const theme = THEME_BY_ID[post().theme];
-  ui.artSection.hidden = !template().art;
-  ui.artSection.style.setProperty('--art-bg', `color-mix(in srgb, ${theme.blobs[0]} 34%, white)`);
-  ui.artGroups.querySelectorAll('.art').forEach((button) => {
-    button.setAttribute('aria-pressed', String(button.dataset.art === post().art));
+function syncStickers() {
+  ui.stickerHint.textContent = template().stickerHint;
+  const p = post();
+  const numbered = maxStickers(template()) > 1;
+  ui.stickerGroups.querySelectorAll('.sticker').forEach((button) => {
+    const order = p.stickers.indexOf(button.dataset.sticker);
+    button.setAttribute('aria-pressed', String(order >= 0));
+    button.querySelector('.sticker__badge').textContent = order >= 0 && numbered ? String(order + 1) : '';
+  });
+  renderPicks();
+}
+
+// ---------------------------------------------------------------- selected stickers
+
+// The chosen stickers in order, above the catalog: drag (or use the arrow keys) to reorder, × to remove.
+function renderPicks() {
+  const t = template();
+  const ids = post().stickers;
+  const numbered = maxStickers(t) > 1;
+  const items = ids.map((id, i) => {
+    const name = STICKER_NAMES[id];
+    return el('li', { class: 'pick' }, [
+      el('button', {
+        type: 'button', class: 'pick__body', 'data-index': i,
+        'aria-label': numbered ? `${name}, ${i + 1} of ${ids.length}` : name,
+      }, [
+        el('img', { src: stickerSrc(id), alt: '', width: 40, height: 40, draggable: 'false' }),
+        numbered ? el('span', { class: 'pick__num', 'aria-hidden': 'true', text: String(i + 1) }) : null,
+      ]),
+      el('button', { type: 'button', class: 'pick__remove', 'data-index': i, 'aria-label': `Remove ${name}`, title: 'Remove' }, [icon('dismiss-16', 'icon--12')]),
+    ]);
+  });
+  for (let i = ids.length; i < maxStickers(t); i += 1) {
+    items.push(el('li', { class: 'pick pick--empty', 'aria-hidden': 'true', text: numbered ? String(i + 1) : '' }));
+  }
+  ui.stickerPicks.replaceChildren(...items);
+  const left = maxStickers(t) - ids.length;
+  ui.picksHint.textContent = !ids.length ? 'None selected yet. Pick from the list below.'
+    : ids.length > 1 ? 'Drag to change the order.'
+      : left ? `Pick up to ${left} more below.` : '';
+}
+
+function announce(message) {
+  ui.picksStatus.textContent = '';
+  requestAnimationFrame(() => { ui.picksStatus.textContent = message; });
+}
+
+const pickBodies = () => [...ui.stickerPicks.querySelectorAll('.pick__body')];
+
+function moveSticker(from, to, { focus = false } = {}) {
+  const ids = post().stickers;
+  if (to < 0 || to >= ids.length || from === to) return;
+  const [id] = ids.splice(from, 1);
+  ids.splice(to, 0, id);
+  syncStickers();
+  changed();
+  announce(`${STICKER_NAMES[id]} moved to place ${to + 1} of ${ids.length}.`);
+  if (focus) pickBodies()[to]?.focus();
+}
+
+function removeStickerAt(index) {
+  const ids = post().stickers;
+  const [id] = ids.splice(index, 1);
+  syncStickers();
+  changed();
+  announce(`${STICKER_NAMES[id]} removed.`);
+  const bodies = pickBodies();
+  (bodies[Math.min(index, bodies.length - 1)] || ui.stickerPicks).focus();
+}
+
+let pickDrag = null;
+
+function endPickDrag(commit) {
+  const d = pickDrag;
+  if (!d) return;
+  pickDrag = null;
+  ui.stickerPicks.classList.remove('is-sorting');
+  if (d.active && commit && d.target !== d.index) {
+    moveSticker(d.index, d.target);
+    return;
+  }
+  d.items.forEach((item) => { item.style.transform = ''; });
+  d.li.classList.remove('is-dragging');
+}
+
+function initPicks() {
+  const list = ui.stickerPicks;
+  list.addEventListener('click', (e) => {
+    const remove = e.target.closest('.pick__remove');
+    if (remove) removeStickerAt(Number(remove.dataset.index));
+  });
+  list.addEventListener('keydown', (e) => {
+    const body = e.target.closest('.pick__body');
+    if (!body) return;
+    const i = Number(body.dataset.index);
+    const n = post().stickers.length;
+    const to = { ArrowLeft: i - 1, ArrowUp: i - 1, ArrowRight: i + 1, ArrowDown: i + 1, Home: 0, End: n - 1 }[e.key];
+    if (to !== undefined) {
+      e.preventDefault();
+      moveSticker(i, to, { focus: true });
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      removeStickerAt(i);
+    }
+  });
+  // Horizontal drag reorders. Touch keeps vertical swipes for scrolling the panel (touch-action: pan-y).
+  list.addEventListener('pointerdown', (e) => {
+    const body = e.target.closest('.pick__body');
+    if (!body || pickDrag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const items = [...list.querySelectorAll('.pick:not(.pick--empty)')];
+    if (items.length < 2) return;
+    body.setPointerCapture(e.pointerId);
+    pickDrag = {
+      li: body.parentElement, items, index: Number(body.dataset.index), id: e.pointerId,
+      x0: e.clientX, y0: e.clientY, active: false,
+      step: items[1].getBoundingClientRect().left - items[0].getBoundingClientRect().left,
+    };
+    pickDrag.target = pickDrag.index;
+  });
+  list.addEventListener('pointermove', (e) => {
+    const d = pickDrag;
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.x0;
+    if (!d.active) {
+      if (Math.abs(dx) < 6) return;
+      if (Math.abs(e.clientY - d.y0) > Math.abs(dx)) {
+        endPickDrag(false);
+        return;
+      }
+      d.active = true;
+      d.li.classList.add('is-dragging');
+      list.classList.add('is-sorting');
+    }
+    const n = d.items.length;
+    const x = clamp(dx, -d.index * d.step, (n - 1 - d.index) * d.step);
+    d.li.style.transform = `translateX(${x}px)`;
+    const target = clamp(Math.round(d.index + x / d.step), 0, n - 1);
+    if (target === d.target) return;
+    d.target = target;
+    d.items.forEach((item, i) => {
+      if (item === d.li) return;
+      let shift = 0;
+      if (d.index < target && i > d.index && i <= target) shift = -d.step;
+      if (d.index > target && i < d.index && i >= target) shift = d.step;
+      item.style.transform = shift ? `translateX(${shift}px)` : '';
+    });
+  });
+  list.addEventListener('pointerup', (e) => {
+    if (pickDrag && e.pointerId === pickDrag.id) endPickDrag(true);
+  });
+  list.addEventListener('pointercancel', (e) => {
+    if (pickDrag && e.pointerId === pickDrag.id) endPickDrag(false);
   });
 }
 
@@ -1294,7 +1458,8 @@ initExportMenu();
 buildTypeList();
 buildFestivalQuick();
 buildThemes();
-buildArt();
+buildStickers();
+initPicks();
 selectTemplate(state.templateId);
 selectTab('type');
 queueAllThumbs(0);

@@ -38,10 +38,12 @@ const para = (id, label, maxLength, more = {}) => ({ id, label, kind: 'para', ma
 
 // Each post type has its own composition in renderer.js (layout).
 // photoSlot: posts in the same slot share one photo. 'me' starts with Bipul's own portrait.
-// art: the default illustration; null means the composition doesn't use one.
+// stickers: the default ones, in order; the first is the largest. Up to maxStickers (3 unless set).
+// stickerHint: where they go, shown above the sticker list.
 export const TEMPLATES = [
   {
-    id: 'launch', label: 'Project launch', layout: 'launch', theme: 'spectrum', art: 'rocket',
+    id: 'launch', label: 'Project launch', layout: 'launch', theme: 'spectrum', stickers: ['rocket', 'laptop', 'package'],
+    stickerHint: 'The first stands in the app window and the others beside it. With a screenshot, they move to the top right corner.',
     photo: true, photoOptional: true, photoSlot: 'project', photoTitle: 'Add a screenshot (optional)', photoHint: 'It fills the app window in the post.',
     fields: [
       line('leadin', 'Opening line', 50),
@@ -57,8 +59,9 @@ export const TEMPLATES = [
     },
   },
   {
-    id: 'talk', label: 'Talk or event', layout: 'talk', theme: 'bloom', art: 'microphone', photo: true, photoSlot: 'me', photoOptional: true,
-    photoTitle: 'Add a speaker photo (optional)', photoHint: 'Without one, the illustration takes the stage.',
+    id: 'talk', label: 'Talk or event', layout: 'talk', theme: 'bloom', stickers: ['studio-microphone', 'laptop', 'sparkles'], photo: true, photoSlot: 'me', photoOptional: true,
+    stickerHint: 'They sit around the speaker photo. Without a photo, the first takes its place.',
+    photoTitle: 'Add a speaker photo (optional)', photoHint: 'Without one, the first sticker takes the stage.',
     fields: [
       line('leadin', 'Opening line', 50),
       line('headline', 'Topic', 80),
@@ -77,7 +80,8 @@ export const TEMPLATES = [
     },
   },
   {
-    id: 'milestone', label: 'Milestone', layout: 'milestone', theme: 'sunrise', art: 'trophy', photo: true, photoSlot: 'me', photoTitle: 'Add your photo',
+    id: 'milestone', label: 'Milestone', layout: 'milestone', theme: 'sunrise', stickers: ['trophy', 'party-popper', 'glowing-star'], photo: true, photoSlot: 'me', photoTitle: 'Add your photo',
+    stickerHint: 'They sit above the story, the first one largest.',
     fields: [
       line('leadin', 'Opening line', 50),
       line('headline', 'Milestone', 50),
@@ -92,7 +96,8 @@ export const TEMPLATES = [
     },
   },
   {
-    id: 'tip', label: 'Tips', layout: 'tips', theme: 'spectrum', art: 'bulb', photo: false,
+    id: 'tip', label: 'Tips', layout: 'tips', theme: 'spectrum', stickers: ['light-bulb', 'gear', 'sparkles'], photo: false,
+    stickerHint: 'They sit beside the title, the first one largest.',
     fields: [
       line('headline', 'Title', 60),
       para('points', 'Points', 320, { hint: 'One per line, up to 4.' }),
@@ -105,7 +110,8 @@ export const TEMPLATES = [
     },
   },
   {
-    id: 'quote', label: 'Thought', layout: 'thought', theme: 'prism', art: null, photo: true, photoSlot: 'me', photoOptional: true,
+    id: 'quote', label: 'Thought', layout: 'thought', theme: 'prism', stickers: ['light-bulb', 'sparkles', 'hot-beverage'], photo: true, photoSlot: 'me', photoOptional: true,
+    stickerHint: 'They sit in the bottom right corner, the first one largest.',
     photoTitle: 'Add a photo of the author (optional)', photoHint: 'It sits next to the author’s name.',
     fields: [
       para('quote', 'Thought', 260),
@@ -119,7 +125,8 @@ export const TEMPLATES = [
     },
   },
   {
-    id: 'long', label: 'Long post', layout: 'longPost', theme: 'prism', art: null, photo: false,
+    id: 'long', label: 'Long post', layout: 'longPost', theme: 'prism', stickers: ['hammer-and-wrench'], maxStickers: 1, photo: false,
+    stickerHint: 'It sits in the top right corner of the card, beside the title.',
     fields: [
       line('headline', 'Title', 90, { hint: 'Optional.' }),
       para('body', 'Text', 3000, { rows: 12, hint: 'Leave an empty line between paragraphs. Start a line with - for a bullet. A short first paragraph becomes a larger intro. The text shrinks to fit: roughly 1,000 characters.' }),
@@ -130,8 +137,9 @@ export const TEMPLATES = [
     },
   },
   {
-    id: 'article', label: 'Article', layout: 'article', theme: 'sunrise', art: null, photo: true, photoSlot: 'article', photoOptional: true,
-    photoTitle: 'Add a cover image (optional)', photoHint: 'Without one, the title generates its own artwork.',
+    id: 'article', label: 'Article', layout: 'article', theme: 'sunrise', stickers: ['laptop', 'memo', 'hot-beverage'], photo: true, photoSlot: 'article', photoOptional: true,
+    stickerHint: 'They stand on the cover, the first one in the middle. On a cover photo, only the first is shown, in the corner.',
+    photoTitle: 'Add a cover image (optional)', photoHint: 'Without one, the stickers stand on a cover drawn from the title.',
     fields: [
       line('leadin', 'Opening line', 50),
       line('headline', 'Title', 90),
@@ -146,7 +154,8 @@ export const TEMPLATES = [
     },
   },
   {
-    id: 'adventure', label: 'Adventure', layout: 'adventure', theme: 'sky', art: null, photo: true, photoSlot: 'adventure', photoOptional: true,
+    id: 'adventure', label: 'Adventure', layout: 'adventure', theme: 'sky', stickers: ['camping'], maxStickers: 1, photo: true, photoSlot: 'adventure', photoOptional: true,
+    stickerHint: 'It sits at the bottom right, or on the corner of the caption card when there is a photo.',
     photoTitle: 'Add a photo (optional)', photoHint: 'It fills the card. Without one, you get a drawn mountain scene.',
     fields: [
       line('headline', 'Place', 50),
@@ -160,7 +169,8 @@ export const TEMPLATES = [
     },
   },
   {
-    id: 'announcement', label: 'Announcement', layout: 'announcement', theme: 'spectrum', art: 'megaphone', photo: false,
+    id: 'announcement', label: 'Announcement', layout: 'announcement', theme: 'spectrum', stickers: ['megaphone', 'spiral-calendar', 'sparkles'], photo: false,
+    stickerHint: 'The first fills the circle and the others sit on its edge.',
     fields: [
       line('headline', 'Title', 70),
       line('highlight', 'Highlight', 50, { hint: 'Shown in colour right after the title.' }),
@@ -175,7 +185,8 @@ export const TEMPLATES = [
     },
   },
   {
-    id: 'congratulations', label: 'Congratulations', layout: 'congratulations', theme: 'sunrise', art: 'medal', photo: true,
+    id: 'congratulations', label: 'Congratulations', layout: 'congratulations', theme: 'sunrise', stickers: ['party-popper', 'sports-medal', 'sparkles'], photo: true,
+    stickerHint: 'They sit around the photo, the first one largest.',
     fields: [
       line('headline', 'Headline', 40),
       line('name', 'Name', 60),
@@ -185,7 +196,8 @@ export const TEMPLATES = [
     defaults: { headline: 'Congratulations!', name: 'Person Name', subtitle: 'Role, Company', message: 'on the new role. So well deserved, and only the beginning.' },
   },
   {
-    id: 'thank-you', label: 'Thank you', layout: 'thankYou', theme: 'cranberry', art: 'flower', photo: true, photoOptional: true,
+    id: 'thank-you', label: 'Thank you', layout: 'thankYou', theme: 'cranberry', stickers: ['bouquet', 'red-heart', 'folded-hands'], photo: true, photoOptional: true,
+    stickerHint: 'The first sits in the corner of the letter, the second seals the envelope and the third rests on it.',
     photoTitle: 'Add a photo of the person (optional)', photoHint: 'It sits in the corner of the card.',
     fields: [
       line('headline', 'Headline', 40),
@@ -195,7 +207,8 @@ export const TEMPLATES = [
     defaults: { headline: 'Thank you', name: 'Person Name', message: 'for your time, your patience and every honest review. I learned a lot from working with you.' },
   },
   {
-    id: 'birthday', label: 'Birthday', layout: 'birthday', theme: 'spectrum', art: null, photo: true,
+    id: 'birthday', label: 'Birthday', layout: 'birthday', theme: 'spectrum', stickers: ['birthday-cake', 'wrapped-gift', 'party-popper'], photo: true,
+    stickerHint: 'They sit around the photo, the first one largest.',
     fields: [
       line('headline', 'Headline', 40),
       line('name', 'Name', 60),
@@ -204,8 +217,9 @@ export const TEMPLATES = [
     defaults: { headline: 'Happy Birthday', name: 'Person Name', message: 'Wishing you a year full of joy, good health and good code.' },
   },
   {
-    id: 'greetings', label: 'Festival greetings', layout: 'festival', theme: 'spectrum', art: 'fireworks', presets: 'festivals',
-    photo: true, photoOptional: true, photoSlot: 'greeting', photoTitle: 'Add a photo (optional)', photoHint: 'For example, a Ganpati photo for Ganesh Chaturthi. It replaces the illustration.',
+    id: 'greetings', label: 'Festival greetings', layout: 'festival', theme: 'spectrum', stickers: ['party-popper', 'fireworks', 'sparkles'], presets: 'festivals',
+    stickerHint: 'The first is drawn large, with the others on each side. With a photo, they sit around it. A festival template chooses them for you.',
+    photo: true, photoOptional: true, photoSlot: 'greeting', photoTitle: 'Add a photo (optional)', photoHint: 'For example, a Ganpati photo for Ganesh Chaturthi. The stickers move around it.',
     fields: [
       line('leadin', 'Opening line', 60),
       line('headline', 'Greeting', 50),
@@ -215,54 +229,54 @@ export const TEMPLATES = [
   },
 ];
 
-const festival = (id, label, headline, body, art, theme, leadin = 'Wishing you a') => ({ id, label, theme, art, values: { leadin, headline, body } });
+const festival = (id, label, headline, body, stickers, theme, leadin = 'Wishing you a') => ({ id, label, theme, stickers, values: { leadin, headline, body } });
 
-// Festival presets for greetings: picking one fills the text, illustration and colours.
+// Festival presets for greetings: picking one fills the text, stickers and colours.
 export const FESTIVALS = [
-  festival('bhai-dooj', 'Bhai Dooj', 'Happy Bhai Dooj', 'Celebrating the special bond between brothers and sisters.', 'thali', 'cranberry'),
-  festival('baisakhi', 'Baisakhi', 'Happy Baisakhi', 'May the harvest festival bring you joy, prosperity and good health.', 'dhol', 'sunrise'),
-  festival('bihu', 'Bihu', 'Happy Bihu', 'May Bihu bring joy, togetherness and a bountiful harvest.', 'wheat', 'evergreen'),
-  festival('buddha-purnima', 'Buddha Purnima', 'Happy Buddha Purnima', 'May the teachings of Lord Buddha bring peace and compassion to your life.', 'wheel', 'amber'),
-  festival('chhath-puja', 'Chhath Puja', 'Happy Chhath Puja', 'May Chhathi Maiya and the Sun God bless you and your family with health and happiness.', 'chhath', 'sunrise'),
-  festival('childrens-day', 'Children’s Day', 'Happy Children’s Day', 'Celebrating the curiosity, joy and dreams of every child.', 'balloons', 'spectrum', 'Wishing everyone a'),
-  festival('christmas', 'Christmas', 'Merry Christmas', 'May this season bring you peace, joy and love.', 'tree', 'prism'),
-  festival('dhanteras', 'Dhanteras', 'Happy Dhanteras', 'May this Dhanteras bring wealth, health and good fortune to your home.', 'coins', 'amber'),
-  festival('diwali', 'Diwali', 'Happy Diwali', 'May the festival of lights fill your home with joy, health and prosperity.', 'diya', 'sunrise'),
-  festival('durga-puja', 'Durga Puja', 'Happy Durga Puja', 'May Maa Durga bless you and your family with joy, strength and prosperity.', 'trishul', 'cranberry'),
-  festival('dussehra', 'Dussehra', 'Happy Dussehra', 'May the victory of good over evil inspire you to walk the path of truth.', 'bow', 'ember'),
-  festival('easter', 'Easter', 'Happy Easter', 'May this Easter bring you hope, joy and new beginnings.', 'egg', 'prism'),
-  festival('eid-al-adha', 'Eid al-Adha (Bakrid)', 'Eid Mubarak', 'May this Eid bring blessings, peace and happiness to you and your family.', 'eid', 'evergreen', 'Warm wishes on Eid al-Adha'),
-  festival('eid-al-fitr', 'Eid al-Fitr', 'Eid Mubarak', 'May this Eid bring peace, happiness and prosperity to you and your family.', 'eid', 'lagoon', 'Warm wishes on Eid al-Fitr'),
-  festival('gandhi-jayanti', 'Gandhi Jayanti', 'Gandhi Jayanti', 'Let us follow the path of truth, non-violence and simplicity.', 'glasses', 'tiranga', 'Remembering Bapu on'),
-  festival('ganesh-chaturthi', 'Ganesh Chaturthi', 'Happy Ganesh Chaturthi', 'May Lord Ganesha remove every obstacle and bless you with wisdom and prosperity.', 'modak', 'amber'),
-  festival('gudi-padwa', 'Gudi Padwa', 'Happy Gudi Padwa', 'May the new year bring you happiness, health and prosperity.', 'gudi', 'amber'),
-  festival('guru-nanak-jayanti', 'Guru Nanak Jayanti', 'Happy Gurpurab', 'May the teachings of Guru Nanak Dev Ji fill your life with peace and kindness.', 'gurdwara', 'amber'),
-  festival('guru-purnima', 'Guru Purnima', 'Happy Guru Purnima', 'With gratitude to all the teachers and mentors who shaped my life.', 'book', 'amber'),
-  festival('hanuman-jayanti', 'Hanuman Jayanti', 'Happy Hanuman Jayanti', 'May Lord Hanuman bless you with strength, courage and devotion.', 'gada', 'amber'),
-  festival('holi', 'Holi', 'Happy Holi', 'May the festival of colours fill your life with joy, love and laughter.', 'holi', 'spectrum'),
-  festival('independence-day', 'Independence Day', 'Happy Independence Day', 'Let us honour our freedom fighters and celebrate the spirit of free India.', 'flag', 'tiranga'),
-  festival('janaki-navami', 'Janaki Navami (Sita Navami)', 'Happy Janaki Navami', 'May Maa Janaki bless every home with love, patience and prosperity.', 'lotus', 'cranberry'),
-  festival('janmashtami', 'Janmashtami', 'Happy Janmashtami', 'May Lord Krishna fill your life with love, joy and happiness.', 'krishna', 'indigo'),
-  festival('lohri', 'Lohri', 'Happy Lohri', 'May the warmth of the Lohri bonfire fill your life with joy and abundance.', 'bonfire', 'ember'),
-  festival('maha-shivratri', 'Maha Shivratri', 'Happy Maha Shivratri', 'May Lord Shiva bless you with strength, peace and happiness.', 'trishul', 'bloom'),
-  festival('mahavir-jayanti', 'Mahavir Jayanti', 'Happy Mahavir Jayanti', 'May the teachings of Lord Mahavir guide you towards peace, truth and non-violence.', 'lotus', 'amber'),
-  festival('makar-sankranti', 'Makar Sankranti', 'Happy Makar Sankranti', 'May this harvest festival bring warmth, sweetness and new beginnings to your home.', 'kite', 'spectrum'),
-  festival('navratri', 'Navratri', 'Happy Navratri', 'May Maa Durga bless you with strength, happiness and prosperity.', 'kalash', 'sunrise'),
-  festival('navroz', 'Navroz (Parsi New Year)', 'Navroz Mubarak', 'May the new year bring you happiness, health and prosperity.', 'flower', 'evergreen', 'Warm wishes on the Parsi New Year'),
-  festival('new-year', 'New Year', 'Happy New Year', 'May the new year bring you good health, happiness and work you love.', 'fireworks', 'spectrum'),
-  festival('onam', 'Onam', 'Happy Onam', 'May this Onam bring you happiness, prosperity and togetherness.', 'rangoli', 'spectrum'),
-  festival('pongal', 'Pongal', 'Happy Pongal', 'May the harvest festival fill your home with prosperity and happiness.', 'pongal', 'amber'),
-  festival('puthandu', 'Puthandu (Tamil New Year)', 'Happy Puthandu', 'May the new year bring you happiness, health and prosperity.', 'kalash', 'lagoon'),
-  festival('raksha-bandhan', 'Raksha Bandhan', 'Happy Raksha Bandhan', 'May the bond of love and care between brothers and sisters grow stronger every year.', 'rakhi', 'cranberry'),
-  festival('ram-navami', 'Ram Navami', 'Happy Ram Navami', 'May Lord Rama bless you with courage, wisdom and peace.', 'bow', 'amber'),
-  festival('rath-yatra', 'Rath Yatra', 'Happy Rath Yatra', 'May Lord Jagannath bless you and your family with joy and prosperity.', 'chariot', 'amber'),
-  festival('republic-day', 'Republic Day', 'Happy Republic Day', 'Let us celebrate the spirit of our Constitution and the unity of our nation.', 'flag', 'tiranga'),
-  festival('saraswati-puja', 'Saraswati Puja (Vasant Panchami)', 'Happy Saraswati Puja', 'May Maa Saraswati bless you with wisdom, knowledge and creativity.', 'lotus', 'bloom'),
-  festival('teachers-day', 'Teachers’ Day', 'Happy Teachers’ Day', 'Thank you for the lessons, the care and the values that shaped every one of us.', 'cap', 'bloom', 'Wishing all my teachers a'),
-  festival('ugadi', 'Ugadi', 'Happy Ugadi', 'May the new year bring you happiness, health and prosperity.', 'kalash', 'amber'),
-  festival('vishu', 'Vishu', 'Happy Vishu', 'May the new year bring you prosperity, happiness and good fortune.', 'coins', 'lagoon'),
-  festival('vishwakarma-puja', 'Vishwakarma Puja', 'Happy Vishwakarma Puja', 'May Lord Vishwakarma bless your work with skill, success and safety.', 'tools', 'mica'),
-  festival('yoga-day', 'International Yoga Day', 'Happy Yoga Day', 'Let us embrace yoga for a healthy body and a peaceful mind.', 'yoga', 'lagoon'),
+  festival('bhai-dooj', 'Bhai Dooj', 'Happy Bhai Dooj', 'Celebrating the special bond between brothers and sisters.', ['puja-thali', 'laddoo', 'wrapped-gift'], 'cranberry'),
+  festival('baisakhi', 'Baisakhi', 'Happy Baisakhi', 'May the harvest festival bring you joy, prosperity and good health.', ['sheaf-of-rice', 'long-drum', 'khanda'], 'sunrise'),
+  festival('bihu', 'Bihu', 'Happy Bihu', 'May Bihu bring joy, togetherness and a bountiful harvest.', ['japi', 'long-drum', 'sheaf-of-rice'], 'evergreen'),
+  festival('buddha-purnima', 'Buddha Purnima', 'Happy Buddha Purnima', 'May the teachings of Lord Buddha bring peace and compassion to your life.', ['lotus', 'wheel-of-dharma', 'full-moon'], 'amber'),
+  festival('chhath-puja', 'Chhath Puja', 'Happy Chhath Puja', 'May Chhathi Maiya and the Sun God bless you and your family with health and happiness.', ['chhath-soop', 'sun', 'diya-lamp'], 'sunrise'),
+  festival('childrens-day', 'Children’s Day', 'Happy Children’s Day', 'Celebrating the curiosity, joy and dreams of every child.', ['balloon', 'kite', 'school'], 'spectrum', 'Wishing everyone a'),
+  festival('christmas', 'Christmas', 'Merry Christmas', 'May this season bring you peace, joy and love.', ['christmas-tree', 'wrapped-gift', 'bell'], 'prism'),
+  festival('dhanteras', 'Dhanteras', 'Happy Dhanteras', 'May this Dhanteras bring wealth, health and good fortune to your home.', ['gold-coins', 'diya-lamp', 'kalash'], 'amber'),
+  festival('diwali', 'Diwali', 'Happy Diwali', 'May the festival of lights fill your home with joy, health and prosperity.', ['diya-lamp', 'rangoli', 'sparkler'], 'sunrise'),
+  festival('durga-puja', 'Durga Puja', 'Happy Durga Puja', 'May Maa Durga bless you and your family with joy, strength and prosperity.', ['dhunuchi', 'shankh', 'hibiscus'], 'cranberry'),
+  festival('dussehra', 'Dussehra', 'Happy Dussehra', 'May the victory of good over evil inspire you to walk the path of truth.', ['bow-and-arrow', 'fire', 'fireworks'], 'ember'),
+  festival('easter', 'Easter', 'Happy Easter', 'May this Easter bring you hope, joy and new beginnings.', ['hatching-chick', 'bouquet', 'sun'], 'prism'),
+  festival('eid-al-adha', 'Eid al-Adha (Bakrid)', 'Eid Mubarak', 'May this Eid bring blessings, peace and happiness to you and your family.', ['eid-lantern', 'star-and-crescent', 'mosque'], 'evergreen', 'Warm wishes on Eid al-Adha'),
+  festival('eid-al-fitr', 'Eid al-Fitr', 'Eid Mubarak', 'May this Eid bring peace, happiness and prosperity to you and your family.', ['eid-lantern', 'crescent-moon', 'mosque'], 'lagoon', 'Warm wishes on Eid al-Fitr'),
+  festival('gandhi-jayanti', 'Gandhi Jayanti', 'Gandhi Jayanti', 'Let us follow the path of truth, non-violence and simplicity.', ['charkha', 'india-flag', 'dove'], 'tiranga', 'Remembering Bapu on'),
+  festival('ganesh-chaturthi', 'Ganesh Chaturthi', 'Happy Ganesh Chaturthi', 'May Lord Ganesha remove every obstacle and bless you with wisdom and prosperity.', ['modak', 'hibiscus', 'marigold-toran'], 'sunrise'),
+  festival('gudi-padwa', 'Gudi Padwa', 'Happy Gudi Padwa', 'May the new year bring you happiness, health and prosperity.', ['gudi', 'marigold-toran', 'sun'], 'sunrise'),
+  festival('guru-nanak-jayanti', 'Guru Nanak Jayanti', 'Happy Gurpurab', 'May the teachings of Guru Nanak Dev Ji fill your life with peace and kindness.', ['khanda', 'diya-lamp', 'folded-hands'], 'amber'),
+  festival('guru-purnima', 'Guru Purnima', 'Happy Guru Purnima', 'With gratitude to all the teachers and mentors who shaped my life.', ['rishi', 'full-moon', 'folded-hands'], 'amber'),
+  festival('hanuman-jayanti', 'Hanuman Jayanti', 'Happy Hanuman Jayanti', 'May Lord Hanuman bless you with strength, courage and devotion.', ['gada', 'folded-hands', 'om'], 'sunrise'),
+  festival('holi', 'Holi', 'Happy Holi', 'May the festival of colours fill your life with joy, love and laughter.', ['gulal', 'water-pistol', 'balloon'], 'spectrum'),
+  festival('independence-day', 'Independence Day', 'Happy Independence Day', 'Let us honour our freedom fighters and celebrate the spirit of free India.', ['india-flag', 'kite', 'sparkles'], 'tiranga'),
+  festival('janaki-navami', 'Janaki Navami (Sita Navami)', 'Happy Janaki Navami', 'May Maa Janaki bless every home with love, patience and prosperity.', ['lotus', 'diya-lamp', 'marigold-toran'], 'cranberry'),
+  festival('janmashtami', 'Janmashtami', 'Happy Janmashtami', 'May Lord Krishna fill your life with love, joy and happiness.', ['matki', 'flute', 'peacock'], 'indigo'),
+  festival('lohri', 'Lohri', 'Happy Lohri', 'May the warmth of the Lohri bonfire fill your life with joy and abundance.', ['fire', 'long-drum', 'sheaf-of-rice'], 'ember'),
+  festival('maha-shivratri', 'Maha Shivratri', 'Happy Maha Shivratri', 'May Lord Shiva bless you with strength, peace and happiness.', ['trishul-damru', 'om', 'diya-lamp'], 'bloom'),
+  festival('mahavir-jayanti', 'Mahavir Jayanti', 'Happy Mahavir Jayanti', 'May the teachings of Lord Mahavir guide you towards peace, truth and non-violence.', ['lotus', 'folded-hands', 'diya-lamp'], 'amber'),
+  festival('makar-sankranti', 'Makar Sankranti', 'Happy Makar Sankranti', 'May this harvest festival bring warmth, sweetness and new beginnings to your home.', ['kite', 'laddoo', 'sun'], 'spectrum'),
+  festival('navratri', 'Navratri', 'Happy Navratri', 'May Maa Durga bless you with strength, happiness and prosperity.', ['dandiya', 'kalash', 'diya-lamp'], 'sunrise'),
+  festival('navroz', 'Navroz (Parsi New Year)', 'Navroz Mubarak', 'May the new year bring you happiness, health and prosperity.', ['fire', 'sparkles', 'bouquet'], 'evergreen', 'Warm wishes on the Parsi New Year'),
+  festival('new-year', 'New Year', 'Happy New Year', 'May the new year bring you good health, happiness and work you love.', ['party-popper', 'fireworks', 'sparkles'], 'spectrum'),
+  festival('onam', 'Onam', 'Happy Onam', 'May this Onam bring you happiness, prosperity and togetherness.', ['pookalam', 'sheaf-of-rice', 'hibiscus'], 'spectrum'),
+  festival('pongal', 'Pongal', 'Happy Pongal', 'May the harvest festival fill your home with prosperity and happiness.', ['pongal-pot', 'sheaf-of-rice', 'sun'], 'spectrum'),
+  festival('puthandu', 'Puthandu (Tamil New Year)', 'Happy Puthandu', 'May the new year bring you happiness, health and prosperity.', ['kalash', 'marigold-toran', 'sun'], 'lagoon'),
+  festival('raksha-bandhan', 'Raksha Bandhan', 'Happy Raksha Bandhan', 'May the bond of love and care between brothers and sisters grow stronger every year.', ['rakhi', 'wrapped-gift', 'laddoo'], 'cranberry'),
+  festival('ram-navami', 'Ram Navami', 'Happy Ram Navami', 'May Lord Rama bless you with courage, wisdom and peace.', ['bow-and-arrow', 'diya-lamp', 'marigold-toran'], 'sunrise'),
+  festival('rath-yatra', 'Rath Yatra', 'Happy Rath Yatra', 'May Lord Jagannath bless you and your family with joy and prosperity.', ['rath', 'folded-hands', 'marigold-toran'], 'sunrise'),
+  festival('republic-day', 'Republic Day', 'Happy Republic Day', 'Let us celebrate the spirit of our Constitution and the unity of our nation.', ['india-flag', 'classical-building', 'sparkles'], 'tiranga'),
+  festival('saraswati-puja', 'Saraswati Puja (Vasant Panchami)', 'Happy Saraswati Puja', 'May Maa Saraswati bless you with wisdom, knowledge and creativity.', ['veena', 'books', 'lotus'], 'bloom'),
+  festival('teachers-day', 'Teachers’ Day', 'Happy Teachers’ Day', 'Thank you for the lessons, the care and the values that shaped every one of us.', ['teacher', 'books', 'graduation-cap'], 'bloom', 'Wishing all my teachers a'),
+  festival('ugadi', 'Ugadi', 'Happy Ugadi', 'May the new year bring you happiness, health and prosperity.', ['kalash', 'marigold-toran', 'sun'], 'spectrum'),
+  festival('vishu', 'Vishu', 'Happy Vishu', 'May the new year bring you prosperity, happiness and good fortune.', ['diya-lamp', 'coin', 'sheaf-of-rice'], 'lagoon'),
+  festival('vishwakarma-puja', 'Vishwakarma Puja', 'Happy Vishwakarma Puja', 'May Lord Vishwakarma bless your work with skill, success and safety.', ['hammer-and-wrench', 'gear', 'puja-thali'], 'mica'),
+  festival('yoga-day', 'International Yoga Day', 'Happy Yoga Day', 'Let us embrace yoga for a healthy body and a peaceful mind.', ['person-in-lotus-position', 'sun', 'lotus'], 'lagoon'),
 ].sort((a, b) => a.label.localeCompare(b.label));
 
 export const FESTIVAL_BY_ID = Object.fromEntries(FESTIVALS.map((f) => [f.id, f]));

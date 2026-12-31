@@ -136,7 +136,7 @@
           <div class="field festival-field">
             <label for="festivalQuick">Festival template</label>
             <select id="festivalQuick" class="input select" aria-describedby="festivalQuickHint"></select>
-            <p class="field__hint" id="festivalQuickHint">Pick a festival for a ready-made greeting with its own illustration and colours. You can still change everything.</p>
+            <p class="field__hint" id="festivalQuickHint">Pick a festival for a ready-made greeting with its own stickers and colours. You can still change everything.</p>
           </div>
         </div>
 
@@ -229,10 +229,16 @@
             </fieldset>
           </section>
 
-          <section class="section" id="artSection" aria-labelledby="artTitle">
-            <h2 class="section__title" id="artTitle">Illustration</h2>
-            <p class="section__hint">Pick one. Select it again to remove it.</p>
-            <div id="artGroups"></div>
+          <section class="section" aria-labelledby="stickerTitle">
+            <h2 class="section__title" id="stickerTitle">Stickers</h2>
+            <p class="section__hint" id="stickerHint"></p>
+            <div class="picks">
+              <ol class="picks__list" id="stickerPicks" tabindex="-1" aria-label="Selected stickers, in order" aria-describedby="picksHelp"></ol>
+              <p class="picks__hint" id="picksHint" aria-hidden="true"></p>
+              <p class="sr-only" id="picksHelp">To change the order, select a sticker and use the left and right arrow keys. Press Delete to remove it.</p>
+              <p class="sr-only" id="picksStatus" role="status" aria-live="polite"></p>
+            </div>
+            <div id="stickerGroups"></div>
           </section>
         </div>
 
