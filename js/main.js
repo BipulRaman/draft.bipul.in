@@ -276,6 +276,39 @@ const ui = {
 
 // ---------------------------------------------------------------- rendering
 
+// A canvas gets exactly one pixel per screen pixel: the browser would have to rescale any other size,
+// which blurs the text. The size is applied just before drawing, because changing it clears the canvas.
+const MAX_SCREEN_PX = 3240;
+const screenSize = new WeakMap();
+function fitToScreen(canvas) {
+  const { w, h } = screenSize.get(canvas) || { w: canvas.width, h: canvas.height };
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  // Rounding to screen pixels can leave one side a pixel longer; the post covers both.
+  return Math.max(w, h) / POST_SIZE;
+}
+const screenObserver = new ResizeObserver((entries) => entries.forEach(({ target, contentRect, devicePixelContentBoxSize: box }) => {
+  const px = (exact, css) => {
+    const scaled = css * (window.devicePixelRatio || 1);
+    // Simulated screens report the exact size without their pixel density, so it is only trusted when it agrees.
+    return Math.min(MAX_SCREEN_PX, Math.abs(exact - scaled) <= 1 ? exact : Math.round(scaled));
+  };
+  const w = px(box?.[0].inlineSize, contentRect.width);
+  const h = px(box?.[0].blockSize, contentRect.height);
+  if (!w || !h) return;
+  screenSize.set(target, { w, h });
+  if (target.width === w && target.height === h) return;
+  if (target === ui.preview) requestRender();
+  else queueThumb(target.dataset.type, 60);
+}));
+function keepSharp(canvas) {
+  try {
+    screenObserver.observe(canvas, { box: 'device-pixel-content-box' });
+  } catch {
+    screenObserver.observe(canvas); // Safari
+  }
+}
+
 let info = { photo: null, overflow: new Set() };
 let frameQueued = false;
 let renderSeq = 0;
@@ -295,7 +328,7 @@ async function drawPreview() {
   const model = await buildModel(state.templateId);
   if (seq !== renderSeq) return;
   const canvas = ui.preview;
-  info = renderPost(canvas.getContext('2d'), canvas.width / POST_SIZE, model);
+  info = renderPost(canvas.getContext('2d'), fitToScreen(canvas), model);
   ui.frame.classList.remove('is-loading');
   syncAfterRender();
   queueThumb(state.templateId, 300);
@@ -309,20 +342,13 @@ function queueThumb(id, delay = 0) {
     await fontsReady;
     const canvas = thumbs.get(id);
     if (!canvas) return;
-    renderPost(canvas.getContext('2d'), canvas.width / POST_SIZE, await buildModel(id));
+    const model = await buildModel(id);
+    renderPost(canvas.getContext('2d'), fitToScreen(canvas), model);
   }, delay));
 }
 const queueAllThumbs = (delay = 0) => TEMPLATES.forEach((t, i) => queueThumb(t.id, delay + i * 16));
 
-// Grow-only backing store so the preview stays sharp on high-density screens.
-new ResizeObserver(([entry]) => {
-  const needed = clamp(Math.round(entry.contentRect.width * (window.devicePixelRatio || 1)), 540, 2160);
-  if (needed > ui.preview.width + 8) {
-    ui.preview.width = needed;
-    ui.preview.height = needed;
-    requestRender();
-  }
-}).observe(ui.frame);
+keepSharp(ui.preview);
 
 function describePost() {
   const t = template();
@@ -408,8 +434,9 @@ ui.tabs.forEach((tab, i) => {
 function buildTypeList() {
   for (const t of TEMPLATES) {
     const input = el('input', { type: 'radio', name: 'post-type', value: t.id, class: 'sr-only' });
-    const canvas = el('canvas', { width: THUMB_PX, height: THUMB_PX, 'aria-hidden': 'true' });
+    const canvas = el('canvas', { width: THUMB_PX, height: THUMB_PX, 'data-type': t.id, 'aria-hidden': 'true' });
     thumbs.set(t.id, canvas);
+    keepSharp(canvas);
     input.addEventListener('change', () => selectTemplate(t.id));
     ui.typeList.append(el('label', { class: 'type-option' }, [input, canvas, el('span', { text: t.label })]));
   }
