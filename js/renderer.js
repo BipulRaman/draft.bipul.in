@@ -1136,7 +1136,7 @@ function festival(ctx, m, T, over) {
     drawStickers(ctx, T, m.stickers, [[cx - 212, cy + 118, 224, -4], [cx + 216, cy + 128, 182, 6], [cx + 204, cy - 146, 124, 10]]);
   } else drawStickers(ctx, T, m.stickers, [[cx, cy, 392], [cx - 334, cy + 26, 226, -8], [cx + 334, cy + 26, 226, 8]]);
   column(ctx, m, over, { x: cx, width: S - M * 2, top: m.photo || m.stickers.length ? 648 : TEXT_TOP, bottom: BOTTOM, at: 'center', align: 'center' }, [
-    ['leadin', { ...LEAD, max: 42 }, 0, T.soft],
+    ['leadin', { ...LEAD, max: 52 }, 0, T.soft],
     ['headline', { ...TITLE, max: 136, min: 42, lines: 2, prefer: 0.74 }, GAP.lead, T.title || T.hi],
     ['body', { ...BODY, lines: 4, balance: true }, GAP.text, T.ink],
   ]);
